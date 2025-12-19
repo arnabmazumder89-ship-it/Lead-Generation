@@ -165,7 +165,7 @@ export const LeadsPage: React.FC = () => {
   return (
     <div className="flex min-h-screen bg-surface">
       <Sidebar />
-      <div className="flex-1 p-10 space-y-8">
+      <div className="flex-1 p-4 lg:p-10 space-y-8 max-w-full overflow-x-hidden">
         <div className="flex flex-wrap justify-between items-center gap-4">
           <h1 className="text-3xl font-semibold text-ink">
             Leads <span className="text-ink/60 text-xl">({total})</span>
@@ -235,134 +235,142 @@ export const LeadsPage: React.FC = () => {
         </div>
 
         <div className="bg-white/90 backdrop-blur rounded-2xl shadow-card border border-brand/15 overflow-hidden">
-          <table className="w-full">
-            <thead className="bg-brand-softer/60">
-              <tr>
-                <th className="px-6 py-3 text-left text-xs font-semibold tracking-wide text-ink/70 uppercase">
-                  Name
-                </th>
-                <th className="px-6 py-3 text-left text-xs font-semibold tracking-wide text-ink/70 uppercase">
-                  Email
-                </th>
-                <th className="px-6 py-3 text-left text-xs font-semibold tracking-wide text-ink/70 uppercase">
-                  Phone
-                </th>
-                <th className="px-6 py-3 text-left text-xs font-semibold tracking-wide text-ink/70 uppercase">
-                  Source
-                </th>
-                <th className="px-6 py-3 text-left text-xs font-semibold tracking-wide text-ink/70 uppercase">
-                  Score
-                </th>
-                <th className="px-6 py-3 text-left text-xs font-semibold tracking-wide text-ink/70 uppercase">
-                  Status
-                </th>
-                <th className="px-6 py-3 text-left text-xs font-semibold tracking-wide text-ink/70 uppercase">
-                  Assigned
-                </th>
-                <th className="px-6 py-3 text-left text-xs font-semibold tracking-wide text-ink/70 uppercase">
-                  Actions
-                </th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-brand/10">
-              {totalFiltered === 0 && searchResults !== null ? (
+          <div className="overflow-x-auto">
+            <table className="w-full">
+              <thead className="bg-brand-softer/60">
                 <tr>
-                  <td colSpan={8} className="px-6 py-8 text-center text-ink/60">
-                    <div className="flex flex-col items-center gap-2">
-                      <span className="text-lg">
-                        🔍 No leads match your search
-                      </span>
-                      <span className="text-sm">
-                        Try a different search query or clear the search
-                      </span>
-                    </div>
-                  </td>
+                  <th className="px-6 py-3 text-left text-xs font-semibold tracking-wide text-ink/70 uppercase">
+                    Name
+                  </th>
+                  <th className="px-6 py-3 text-left text-xs font-semibold tracking-wide text-ink/70 uppercase">
+                    Email
+                  </th>
+                  <th className="px-6 py-3 text-left text-xs font-semibold tracking-wide text-ink/70 uppercase">
+                    Phone
+                  </th>
+                  <th className="px-6 py-3 text-left text-xs font-semibold tracking-wide text-ink/70 uppercase">
+                    Source
+                  </th>
+                  <th className="px-6 py-3 text-left text-xs font-semibold tracking-wide text-ink/70 uppercase">
+                    Score
+                  </th>
+                  <th className="px-6 py-3 text-left text-xs font-semibold tracking-wide text-ink/70 uppercase">
+                    Status
+                  </th>
+                  <th className="px-6 py-3 text-left text-xs font-semibold tracking-wide text-ink/70 uppercase">
+                    Assigned
+                  </th>
+                  <th className="px-6 py-3 text-left text-xs font-semibold tracking-wide text-ink/70 uppercase">
+                    Actions
+                  </th>
                 </tr>
-              ) : totalFiltered === 0 ? (
-                <tr>
-                  <td colSpan={8} className="px-6 py-8 text-center text-ink/60">
-                    No leads yet. Create your first lead!
-                  </td>
-                </tr>
-              ) : null}
-              {displayedLeads.map((lead) => (
-                <tr
-                  key={lead.id}
-                  className="hover:bg-brand-softer/40 transition-colors cursor-pointer"
-                  onClick={() => (window.location.href = `/leads/${lead.id}`)}
-                >
-                  <td className="px-6 py-4 whitespace-nowrap text-ink font-medium">
-                    {lead.name}
-                  </td>
-                  <td className="px-6 py-4 whitespace-nowrap text-ink/70">
-                    {lead.email}
-                  </td>
-                  <td className="px-6 py-4 whitespace-nowrap text-ink/70">
-                    {lead.phone}
-                  </td>
-                  <td className="px-6 py-4 whitespace-nowrap text-ink/70 capitalize">
-                    {lead.source.replace("_", " ")}
-                  </td>
-                  <td className="px-6 py-4 whitespace-nowrap">
-                    <span
-                      className={`font-bold ${
-                        lead.lead_score >= 80
-                          ? "text-green-600"
-                          : lead.lead_score >= 60
-                          ? "text-yellow-600"
-                          : "text-red-600"
-                      }`}
+              </thead>
+              <tbody className="divide-y divide-brand/10">
+                {totalFiltered === 0 && searchResults !== null ? (
+                  <tr>
+                    <td
+                      colSpan={8}
+                      className="px-6 py-8 text-center text-ink/60"
                     >
-                      {lead.lead_score}
-                    </span>
-                  </td>
-                  <td
-                    className="px-6 py-4 whitespace-nowrap"
-                    onClick={(e) => e.stopPropagation()}
+                      <div className="flex flex-col items-center gap-2">
+                        <span className="text-lg">
+                          🔍 No leads match your search
+                        </span>
+                        <span className="text-sm">
+                          Try a different search query or clear the search
+                        </span>
+                      </div>
+                    </td>
+                  </tr>
+                ) : totalFiltered === 0 ? (
+                  <tr>
+                    <td
+                      colSpan={8}
+                      className="px-6 py-8 text-center text-ink/60"
+                    >
+                      No leads yet. Create your first lead!
+                    </td>
+                  </tr>
+                ) : null}
+                {displayedLeads.map((lead) => (
+                  <tr
+                    key={lead.id}
+                    className="hover:bg-brand-softer/40 transition-colors cursor-pointer"
+                    onClick={() => (window.location.href = `/leads/${lead.id}`)}
                   >
-                    <select
-                      value={lead.status}
-                      onChange={(e) =>
-                        handleUpdateStatus(lead.id, e.target.value)
-                      }
-                      className="px-3 py-2 border border-brand/30 rounded-lg text-sm bg-white/80 focus:outline-none focus:ring-2 focus:ring-accent"
+                    <td className="px-6 py-4 whitespace-nowrap text-ink font-medium">
+                      {lead.name}
+                    </td>
+                    <td className="px-6 py-4 whitespace-nowrap text-ink/70">
+                      {lead.email}
+                    </td>
+                    <td className="px-6 py-4 whitespace-nowrap text-ink/70">
+                      {lead.phone}
+                    </td>
+                    <td className="px-6 py-4 whitespace-nowrap text-ink/70 capitalize">
+                      {lead.source.replace("_", " ")}
+                    </td>
+                    <td className="px-6 py-4 whitespace-nowrap">
+                      <span
+                        className={`font-bold ${
+                          lead.lead_score >= 80
+                            ? "text-green-600"
+                            : lead.lead_score >= 60
+                            ? "text-yellow-600"
+                            : "text-red-600"
+                        }`}
+                      >
+                        {lead.lead_score}
+                      </span>
+                    </td>
+                    <td
+                      className="px-6 py-4 whitespace-nowrap"
+                      onClick={(e) => e.stopPropagation()}
                     >
-                      <option value="NEW">NEW</option>
-                      <option value="CONTACTED">CONTACTED</option>
-                      <option value="QUALIFIED">QUALIFIED</option>
-                      <option value="DEMO_BOOKED">DEMO BOOKED</option>
-                      <option value="PILOT">PILOT</option>
-                      <option value="CONVERTED">CONVERTED</option>
-                      <option value="LOST">LOST</option>
-                    </select>
-                  </td>
-                  <td className="px-6 py-4 whitespace-nowrap text-ink/70 text-sm">
-                    {lead.assigned_to
-                      ? `User #${lead.assigned_to}`
-                      : "Unassigned"}
-                  </td>
-                  <td
-                    className="px-6 py-4 whitespace-nowrap space-x-2"
-                    onClick={(e) => e.stopPropagation()}
-                  >
-                    <Button
-                      onClick={() => setSelectedLead(lead)}
-                      className="text-sm px-3 py-1"
+                      <select
+                        value={lead.status}
+                        onChange={(e) =>
+                          handleUpdateStatus(lead.id, e.target.value)
+                        }
+                        className="px-3 py-2 border border-brand/30 rounded-lg text-sm bg-white/80 focus:outline-none focus:ring-2 focus:ring-accent"
+                      >
+                        <option value="NEW">NEW</option>
+                        <option value="CONTACTED">CONTACTED</option>
+                        <option value="QUALIFIED">QUALIFIED</option>
+                        <option value="DEMO_BOOKED">DEMO BOOKED</option>
+                        <option value="PILOT">PILOT</option>
+                        <option value="CONVERTED">CONVERTED</option>
+                        <option value="LOST">LOST</option>
+                      </select>
+                    </td>
+                    <td className="px-6 py-4 whitespace-nowrap text-ink/70 text-sm">
+                      {lead.assigned_to
+                        ? `User #${lead.assigned_to}`
+                        : "Unassigned"}
+                    </td>
+                    <td
+                      className="px-6 py-4 whitespace-nowrap space-x-2"
+                      onClick={(e) => e.stopPropagation()}
                     >
-                      View
-                    </Button>
-                    <Button
-                      variant="danger"
-                      onClick={() => handleDeleteLead(lead.id)}
-                      className="text-sm px-3 py-1"
-                    >
-                      Delete
-                    </Button>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+                      <Button
+                        onClick={() => setSelectedLead(lead)}
+                        className="text-sm px-3 py-1"
+                      >
+                        View
+                      </Button>
+                      <Button
+                        variant="danger"
+                        onClick={() => handleDeleteLead(lead.id)}
+                        className="text-sm px-3 py-1"
+                      >
+                        Delete
+                      </Button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
           <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 px-6 py-4 border-t border-brand/10 bg-white/70">
             <div className="flex items-center gap-3 text-sm text-ink/70">
               <span>Rows per page:</span>

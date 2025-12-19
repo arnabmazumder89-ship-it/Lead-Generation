@@ -17,8 +17,8 @@ export const Navbar: React.FC = () => {
 
   return (
     <nav className="bg-surface shadow-soft backdrop-blur border-b border-brand/20">
-      <div className="container mx-auto px-4">
-        <div className="flex justify-between items-center h-20">
+      <div className="container mx-auto px-4 max-w-full">
+        <div className="flex justify-between items-center h-20 overflow-x-auto">
           <Link to="/" className="text-2xl font-semibold text-ink">
             Client Acquisition Platform
           </Link>

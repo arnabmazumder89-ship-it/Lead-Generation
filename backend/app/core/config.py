@@ -19,7 +19,7 @@ class Settings(BaseSettings):
     N8N_WEBHOOK_URL: str
     
     # AI Provider Selection
-    AI_PROVIDER: str = "gemini"  # Options: "gemini" or "azure_openai"
+    AI_PROVIDER: str = "openai"  # Options: "openai", "gemini", or "azure_openai"
     
     # Gemini AI
     GEMINI_API_KEY: str = ""
@@ -73,8 +73,8 @@ class Settings(BaseSettings):
     CACHE_TTL_DEFAULT: int = 300  # 5 minutes
     
     # Google Custom Search API (for web lead search)
-    GOOGLE_API_KEY: str = ""
-    GOOGLE_SEARCH_ENGINE_ID: str = ""
+    GOOGLE_API_KEY: Optional[str] = None
+    GOOGLE_SEARCH_ENGINE_ID: Optional[str] = None
     
     # CORS
     ALLOWED_ORIGINS: list[str] = ["http://localhost:5173", "http://localhost:3000"]

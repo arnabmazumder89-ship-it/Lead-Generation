@@ -415,30 +415,30 @@ async def find_web_leads(
     
     # Step 1: Use AI to analyze product and get ideal customer profile
     print(f"Starting AI lead search for: {request.product_description[:100]}")
+    lead_suggestions = None
     try:
         lead_suggestions = ai_service.find_web_leads(
             request.product_description,
             request.target_criteria
         )
+        if lead_suggestions:
+            print(f"AI returned suggestions with keys: {list(lead_suggestions.keys())}")
+        else:
+            print("AI service returned None for find_web_leads, continuing with web search...")
     except Exception as e:
-        print(f"Exception calling find_web_leads: {e}")
+        print(f"Exception calling find_web_leads: {e}, continuing with web search...")
         import traceback
         traceback.print_exc()
-        return AIResponse(
-            success=False,
-            message=f"Error calling AI service: {str(e)}",
-            ai_enabled=True
-        )
     
+    # Initialize with default structure if AI failed
     if not lead_suggestions:
-        print("AI service returned None for find_web_leads")
-        return AIResponse(
-            success=False,
-            message="Failed to generate lead suggestions. Check server logs for details.",
-            ai_enabled=True
-        )
-    
-    print(f"AI returned suggestions with keys: {list(lead_suggestions.keys())}")
+        print("Using fallback structure for lead suggestions")
+        lead_suggestions = {
+            'ideal_customer_profile': {},
+            'target_companies': [],
+            'search_strategies': [],
+            'value_propositions': []
+        }
     
     # Step 2: Search REAL web for companies using Google Search + Web Scraping
     batch_id = str(uuid.uuid4())
@@ -628,14 +628,21 @@ async def find_web_leads(
         'saved_to_database': saved_count,
         'skipped_duplicates': len(all_leads_to_import) - saved_count,
         'platforms_used': list(platform_results.keys()),
-        'message': f"✅ {saved_count} new leads saved! Found from: {', '.join(platform_results.keys())}"
+        'message': f"✅ {saved_count} new leads saved! Found from: {', '.join(platform_results.keys())}" if saved_count > 0 else "No new leads found. Try different search criteria."
     }
     
+    # Determine success message
+    if saved_count == 0:
+        status_msg = "⚠️ No leads found. Try different product description or enable more search platforms (Google Search, LinkedIn, etc.)"
+    else:
+        sources = ', '.join(platform_results.keys())
+        status_msg = f"🎯 Found {len(all_leads_to_import)} leads from {len(platform_results)} sources ({sources}). {saved_count} saved to database."
+    
     return AIResponse(
-        success=True,
+        success=saved_count > 0 or len(all_leads_to_import) > 0,
         data=lead_suggestions,
         ai_enabled=True,
-        message=f"🎯 Found {len(all_leads_to_import)} leads from {len(platform_results)} sources. {saved_count} saved to database."
+        message=status_msg
     )
 
 

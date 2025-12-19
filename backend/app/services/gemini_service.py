@@ -1,4 +1,5 @@
-import google.generativeai as genai
+from google import genai
+from google.genai import types
 import json
 from typing import Dict, Optional, Any, Callable
 from functools import wraps
@@ -18,14 +19,14 @@ def require_enabled(func: Callable) -> Callable:
 class GeminiService:
     """Service for Google Gemini AI interactions with optimized error handling and response parsing."""
     
-    MODEL_NAME = 'gemini-pro'
+    MODEL_NAME = 'gemini-2.0-flash-exp'
     
     def __init__(self):
         if settings.GEMINI_API_KEY:
-            genai.configure(api_key=settings.GEMINI_API_KEY)
-            self.model = genai.GenerativeModel(self.MODEL_NAME)
+            self.client = genai.Client(api_key=settings.GEMINI_API_KEY)
             self.enabled = True
         else:
+            self.client = None
             self.enabled = False
     
     def _generate_content(self, prompt: str) -> Optional[str]:
@@ -39,9 +40,13 @@ class GeminiService:
             Generated text or None on error
         """
         try:
-            response = self.model.generate_content(prompt)
+            response = self.client.models.generate_content(
+                model=self.MODEL_NAME,
+                contents=prompt
+            )
             return response.text
-        except Exception:
+        except Exception as e:
+            print(f"Gemini API error: {e}")
             return None
     
     def _parse_json_response(self, text: str) -> Optional[Dict[str, Any]]:

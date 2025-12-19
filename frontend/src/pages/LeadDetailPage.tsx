@@ -67,7 +67,7 @@ export const LeadDetailPage: React.FC = () => {
   return (
     <div className="flex min-h-screen bg-surface">
       <Sidebar />
-      <div className="flex-1 p-10 space-y-6">
+      <div className="flex-1 p-4 lg:p-10 space-y-6 max-w-full overflow-x-hidden">
         {/* Header */}
         <div className="flex justify-between items-start">
           <div>

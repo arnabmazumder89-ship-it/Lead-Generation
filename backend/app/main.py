@@ -77,18 +77,8 @@ async def metrics_middleware(request, call_next):
         status=response.status_code
     ).inc()
     
-    REQUEST_LATENCY.labels( with service status."""
-    return {
-        "status": "healthy",
-        "cache": "enabled" if cache.enabled else "disabled",
-        "rate_limiting": "enabled" if settings.RATE_LIMIT_ENABLED else "disabled"
-    }
-
-
-@app.get("/metrics")
-async def metrics():
-    """Prometheus metrics endpoint."""
-    return Response(content=generate_latest(), media_type=CONTENT_TYPE_LATEST)
+    REQUEST_LATENCY.labels(
+        method=request.method,
         endpoint=request.url.path
     ).observe(duration)
     
@@ -122,5 +112,15 @@ async def root():
 
 @app.get("/health")
 async def health_check():
-    """Health check endpoint."""
-    return {"status": "healthy"}
+    """Health check endpoint with service status."""
+    return {
+        "status": "healthy",
+        "cache": "enabled" if cache.enabled else "disabled",
+        "rate_limiting": "enabled" if settings.RATE_LIMIT_ENABLED else "disabled"
+    }
+
+
+@app.get("/metrics")
+async def metrics():
+    """Prometheus metrics endpoint."""
+    return Response(content=generate_latest(), media_type=CONTENT_TYPE_LATEST)

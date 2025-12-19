@@ -59,7 +59,7 @@ export const TeamPage: React.FC = () => {
   return (
     <div className="flex min-h-screen bg-surface">
       <Sidebar />
-      <div className="flex-1 p-10 space-y-6">
+      <div className="flex-1 p-4 lg:p-10 space-y-6 max-w-full overflow-x-hidden">
         {/* Header */}
         <div className="flex justify-between items-start">
           <div>
@@ -84,82 +84,86 @@ export const TeamPage: React.FC = () => {
               No team members yet. Invite your first member!
             </div>
           ) : (
-            <table className="min-w-full divide-y divide-brand/15">
-              <thead className="bg-brand-softer/60">
-                <tr>
-                  <th className="px-6 py-3 text-left text-xs font-semibold text-ink/70 uppercase tracking-wide">
-                    Name
-                  </th>
-                  <th className="px-6 py-3 text-left text-xs font-semibold text-ink/70 uppercase tracking-wide">
-                    Email
-                  </th>
-                  <th className="px-6 py-3 text-left text-xs font-semibold text-ink/70 uppercase tracking-wide">
-                    Role
-                  </th>
-                  <th className="px-6 py-3 text-left text-xs font-semibold text-ink/70 uppercase tracking-wide">
-                    Status
-                  </th>
-                  <th className="px-6 py-3 text-left text-xs font-semibold text-ink/70 uppercase tracking-wide">
-                    Joined
-                  </th>
-                  <th className="px-6 py-3 text-left text-xs font-semibold text-ink/70 uppercase tracking-wide">
-                    Actions
-                  </th>
-                </tr>
-              </thead>
-              <tbody className="bg-white/80 divide-y divide-brand/10">
-                {members.map((member: any) => (
-                  <tr
-                    key={member.id}
-                    className="hover:bg-brand-softer/40 transition-colors"
-                  >
-                    <td className="px-6 py-4 whitespace-nowrap">
-                      <div className="font-medium text-ink">{member.name}</div>
-                    </td>
-                    <td className="px-6 py-4 whitespace-nowrap text-ink/70">
-                      {member.email}
-                    </td>
-                    <td className="px-6 py-4 whitespace-nowrap">
-                      <span
-                        className={`px-2 py-1 text-xs font-medium rounded ${getRoleBadgeColor(
-                          member.role
-                        )}`}
-                      >
-                        {member.role}
-                      </span>
-                    </td>
-                    <td className="px-6 py-4 whitespace-nowrap">
-                      <span
-                        className={`px-2 py-1 text-xs font-medium rounded ${
-                          member.is_active
-                            ? "bg-green-100 text-green-700"
-                            : "bg-gray-100 text-gray-700"
-                        }`}
-                      >
-                        {member.is_active ? "Active" : "Inactive"}
-                      </span>
-                    </td>
-                    <td className="px-6 py-4 whitespace-nowrap text-sm text-ink/70">
-                      {member.created_at
-                        ? new Date(member.created_at).toLocaleDateString()
-                        : "N/A"}
-                    </td>
-                    <td className="px-6 py-4 whitespace-nowrap">
-                      {member.role !== "OWNER" && (
-                        <button
-                          onClick={() =>
-                            handleRemoveMember(member.id, member.name)
-                          }
-                          className="text-red-600 hover:text-red-800 text-sm font-medium"
-                        >
-                          Remove
-                        </button>
-                      )}
-                    </td>
+            <div className="overflow-x-auto">
+              <table className="min-w-full divide-y divide-brand/15">
+                <thead className="bg-brand-softer/60">
+                  <tr>
+                    <th className="px-6 py-3 text-left text-xs font-semibold text-ink/70 uppercase tracking-wide">
+                      Name
+                    </th>
+                    <th className="px-6 py-3 text-left text-xs font-semibold text-ink/70 uppercase tracking-wide">
+                      Email
+                    </th>
+                    <th className="px-6 py-3 text-left text-xs font-semibold text-ink/70 uppercase tracking-wide">
+                      Role
+                    </th>
+                    <th className="px-6 py-3 text-left text-xs font-semibold text-ink/70 uppercase tracking-wide">
+                      Status
+                    </th>
+                    <th className="px-6 py-3 text-left text-xs font-semibold text-ink/70 uppercase tracking-wide">
+                      Joined
+                    </th>
+                    <th className="px-6 py-3 text-left text-xs font-semibold text-ink/70 uppercase tracking-wide">
+                      Actions
+                    </th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
+                </thead>
+                <tbody className="bg-white/80 divide-y divide-brand/10">
+                  {members.map((member: any) => (
+                    <tr
+                      key={member.id}
+                      className="hover:bg-brand-softer/40 transition-colors"
+                    >
+                      <td className="px-6 py-4 whitespace-nowrap">
+                        <div className="font-medium text-ink">
+                          {member.name}
+                        </div>
+                      </td>
+                      <td className="px-6 py-4 whitespace-nowrap text-ink/70">
+                        {member.email}
+                      </td>
+                      <td className="px-6 py-4 whitespace-nowrap">
+                        <span
+                          className={`px-2 py-1 text-xs font-medium rounded ${getRoleBadgeColor(
+                            member.role
+                          )}`}
+                        >
+                          {member.role}
+                        </span>
+                      </td>
+                      <td className="px-6 py-4 whitespace-nowrap">
+                        <span
+                          className={`px-2 py-1 text-xs font-medium rounded ${
+                            member.is_active
+                              ? "bg-green-100 text-green-700"
+                              : "bg-gray-100 text-gray-700"
+                          }`}
+                        >
+                          {member.is_active ? "Active" : "Inactive"}
+                        </span>
+                      </td>
+                      <td className="px-6 py-4 whitespace-nowrap text-sm text-ink/70">
+                        {member.created_at
+                          ? new Date(member.created_at).toLocaleDateString()
+                          : "N/A"}
+                      </td>
+                      <td className="px-6 py-4 whitespace-nowrap">
+                        {member.role !== "OWNER" && (
+                          <button
+                            onClick={() =>
+                              handleRemoveMember(member.id, member.name)
+                            }
+                            className="text-red-600 hover:text-red-800 text-sm font-medium"
+                          >
+                            Remove
+                          </button>
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
           )}
         </div>
 

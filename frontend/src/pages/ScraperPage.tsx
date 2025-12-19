@@ -59,7 +59,7 @@ export const ScraperPage: React.FC = () => {
   return (
     <div className="flex min-h-screen bg-surface">
       <Sidebar />
-      <div className="flex-1 p-8">
+      <div className="flex-1 p-4 lg:p-8 max-w-full overflow-x-hidden">
         <div className="flex justify-between items-center mb-6">
           <div>
             <h1 className="text-3xl font-bold text-gray-900">Web Scrapers</h1>

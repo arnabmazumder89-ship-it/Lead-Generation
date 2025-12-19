@@ -21,12 +21,30 @@ interface TargetCompany {
   why_good_fit: string;
 }
 
+interface PlatformSearchResults {
+  platforms_searched?: string[];
+  results_by_platform?: Record<string, number>;
+  total_platform_leads?: number;
+  real_leads_found?: boolean;
+}
+
+interface ImportInfo {
+  batch_id?: string;
+  total_discovered?: number;
+  saved_to_database?: number;
+  skipped_duplicates?: number;
+  platforms_used?: string[];
+  message?: string;
+}
+
 interface WebLeadFinderResult {
   ideal_customer_profile?: IdealCustomerProfile;
-  target_companies: TargetCompany[];
-  search_strategies: string[];
-  value_propositions: string[];
-  outreach_channels: string[];
+  target_companies?: TargetCompany[];
+  search_strategies?: string[];
+  value_propositions?: string[];
+  outreach_channels?: string[];
+  platform_search_results?: PlatformSearchResults;
+  import_info?: ImportInfo;
   message?: string;
 }
 
@@ -36,6 +54,8 @@ const emptyResults: WebLeadFinderResult = {
   search_strategies: [],
   value_propositions: [],
   outreach_channels: [],
+  platform_search_results: undefined,
+  import_info: undefined,
 };
 
 export const WebLeadFinder: React.FC<WebLeadFinderProps> = ({ onClose }) => {
@@ -122,14 +142,14 @@ export const WebLeadFinder: React.FC<WebLeadFinderProps> = ({ onClose }) => {
     setError("");
 
     try {
-      const response = await aiService.sendColdEmailCampaign(
-        results.target_companies,
-        emailSubject,
-        emailTemplate,
-        senderName,
-        telegramChatId,
-        adminEmail
-      );
+      const response = await aiService.sendColdEmailCampaign({
+        target_companies: results.target_companies,
+        email_subject: emailSubject,
+        email_template: emailTemplate,
+        sender_name: senderName,
+        telegram_chat_id: telegramChatId,
+        admin_email: adminEmail,
+      });
 
       if (response.success) {
         const campaignMessage =
@@ -201,7 +221,7 @@ export const WebLeadFinder: React.FC<WebLeadFinderProps> = ({ onClose }) => {
           <div className="space-y-4">
             <div className="flex justify-between items-center">
               <h3 className="text-lg font-semibold text-ink">
-                AI Lead Recommendations
+                Lead Search Results
               </h3>
               <Button
                 variant="secondary"
@@ -212,63 +232,173 @@ export const WebLeadFinder: React.FC<WebLeadFinderProps> = ({ onClose }) => {
               </Button>
             </div>
 
-            <div className="bg-white/85 backdrop-blur rounded-xl shadow-soft border border-brand/15 p-4">
-              <h4 className="font-semibold text-ink mb-3 text-sm">
-                Ideal Customer Profile
-              </h4>
-              <div className="grid grid-cols-2 gap-3 text-sm text-ink/80">
-                <div>
-                  <span className="font-medium text-ink text-xs">
-                    Company Size:
-                  </span>
-                  <p className="text-ink text-sm">
-                    {activeResults.ideal_customer_profile?.company_size || "—"}
-                  </p>
-                </div>
-                <div>
-                  <span className="font-medium text-ink text-xs">
-                    Budget Range:
-                  </span>
-                  <p className="text-ink text-sm">
-                    {activeResults.ideal_customer_profile?.budget_range || "—"}
-                  </p>
-                </div>
-                <div className="col-span-2">
-                  <span className="font-medium text-ink text-xs">
-                    Industries:
-                  </span>
-                  <div className="flex flex-wrap gap-1.5 mt-1">
-                    {activeResults.ideal_customer_profile?.industries
-                      ?.length ? (
-                      activeResults.ideal_customer_profile.industries.map(
-                        (industry, index) => (
-                          <span
-                            key={index}
-                            className="px-2 py-0.5 bg-accent/15 text-accent rounded-full text-xs"
-                          >
-                            {industry}
-                          </span>
-                        )
-                      )
-                    ) : (
-                      <span className="text-ink/60 text-xs">
-                        No industries suggested yet
-                      </span>
-                    )}
+            {/* Show warning if no leads found */}
+            {activeResults.import_info &&
+              activeResults.import_info.total_discovered === 0 && (
+                <div className="bg-yellow-50 border border-yellow-200 rounded-xl p-4">
+                  <div className="flex items-start gap-3">
+                    <span className="text-2xl">⚠️</span>
+                    <div className="flex-1">
+                      <h4 className="font-semibold text-ink mb-2">
+                        No Leads Found
+                      </h4>
+                      <p className="text-sm text-ink/70 mb-2">
+                        Try adjusting your search criteria or enabling more
+                        platforms:
+                      </p>
+                      <ul className="text-xs text-ink/60 space-y-1 list-disc list-inside">
+                        <li>Configure Google Search API for web search</li>
+                        <li>Enable LinkedIn via Proxycurl</li>
+                        <li>Add Apollo.io API key</li>
+                        <li>Try different keywords or industry terms</li>
+                      </ul>
+                    </div>
                   </div>
                 </div>
-                <div className="col-span-2">
-                  <span className="font-medium text-ink text-xs">
-                    Target Job Titles:
-                  </span>
-                  <p className="text-ink text-sm">
-                    {activeResults.ideal_customer_profile?.job_titles?.join(
-                      ", "
-                    ) || "—"}
-                  </p>
+              )}
+
+            {/* Import Info Summary */}
+            {activeResults.import_info &&
+              activeResults.import_info.total_discovered! > 0 && (
+                <div className="bg-gradient-to-r from-green-50 to-brand-softer/50 border border-green-200 rounded-xl p-4">
+                  <div className="flex items-start gap-3">
+                    <span className="text-2xl">✅</span>
+                    <div className="flex-1">
+                      <h4 className="font-semibold text-ink mb-2">
+                        {activeResults.import_info.message ||
+                          "Search Complete!"}
+                      </h4>
+                      <div className="grid grid-cols-2 gap-3 text-sm">
+                        <div>
+                          <span className="text-ink/60">Total Found:</span>
+                          <span className="ml-2 font-semibold text-ink">
+                            {activeResults.import_info.total_discovered || 0}
+                          </span>
+                        </div>
+                        <div>
+                          <span className="text-ink/60">Saved to DB:</span>
+                          <span className="ml-2 font-semibold text-accent">
+                            {activeResults.import_info.saved_to_database || 0}
+                          </span>
+                        </div>
+                        {activeResults.import_info.skipped_duplicates! > 0 && (
+                          <div>
+                            <span className="text-ink/60">Duplicates:</span>
+                            <span className="ml-2 font-medium text-ink/70">
+                              {activeResults.import_info.skipped_duplicates}
+                            </span>
+                          </div>
+                        )}
+                      </div>
+                      {activeResults.import_info.platforms_used &&
+                        activeResults.import_info.platforms_used.length > 0 && (
+                          <div className="mt-2 flex flex-wrap gap-1.5">
+                            {activeResults.import_info.platforms_used.map(
+                              (platform, idx) => (
+                                <span
+                                  key={idx}
+                                  className="px-2 py-1 bg-white/80 text-accent text-xs rounded-full border border-accent/30"
+                                >
+                                  {platform}
+                                </span>
+                              )
+                            )}
+                          </div>
+                        )}
+                    </div>
+                  </div>
+                </div>
+              )}
+
+            {/* Platform Search Results */}
+            {activeResults.platform_search_results &&
+              activeResults.platform_search_results.results_by_platform && (
+                <div className="bg-white/85 backdrop-blur rounded-xl shadow-soft border border-brand/15 p-4">
+                  <h4 className="font-semibold text-ink mb-3 text-sm">
+                    📊 Results by Platform
+                  </h4>
+                  <div className="grid grid-cols-2 gap-2">
+                    {Object.entries(
+                      activeResults.platform_search_results.results_by_platform
+                    ).map(([platform, count]) => (
+                      <div
+                        key={platform}
+                        className="flex justify-between items-center p-2 bg-brand-softer/30 rounded-lg"
+                      >
+                        <span className="text-xs font-medium text-ink capitalize">
+                          {platform.replace("_", " ")}
+                        </span>
+                        <span className="text-sm font-semibold text-accent">
+                          {count}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+            {/* Only show ICP if AI provided it */}
+            {activeResults.ideal_customer_profile && (
+              <div className="bg-white/85 backdrop-blur rounded-xl shadow-soft border border-brand/15 p-4">
+                <h4 className="font-semibold text-ink mb-3 text-sm">
+                  💼 Ideal Customer Profile
+                </h4>
+                <div className="grid grid-cols-2 gap-3 text-sm text-ink/80">
+                  <div>
+                    <span className="font-medium text-ink text-xs">
+                      Company Size:
+                    </span>
+                    <p className="text-ink text-sm">
+                      {activeResults.ideal_customer_profile?.company_size ||
+                        "—"}
+                    </p>
+                  </div>
+                  <div>
+                    <span className="font-medium text-ink text-xs">
+                      Budget Range:
+                    </span>
+                    <p className="text-ink text-sm">
+                      {activeResults.ideal_customer_profile?.budget_range ||
+                        "—"}
+                    </p>
+                  </div>
+                  <div className="col-span-2">
+                    <span className="font-medium text-ink text-xs">
+                      Industries:
+                    </span>
+                    <div className="flex flex-wrap gap-1.5 mt-1">
+                      {activeResults.ideal_customer_profile?.industries
+                        ?.length ? (
+                        activeResults.ideal_customer_profile.industries.map(
+                          (industry, index) => (
+                            <span
+                              key={index}
+                              className="px-2 py-0.5 bg-accent/15 text-accent rounded-full text-xs"
+                            >
+                              {industry}
+                            </span>
+                          )
+                        )
+                      ) : (
+                        <span className="text-ink/60 text-xs">
+                          No industries suggested yet
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                  <div className="col-span-2">
+                    <span className="font-medium text-ink text-xs">
+                      Target Job Titles:
+                    </span>
+                    <p className="text-ink text-sm">
+                      {activeResults.ideal_customer_profile?.job_titles?.join(
+                        ", "
+                      ) || "—"}
+                    </p>
+                  </div>
                 </div>
               </div>
-            </div>
+            )}
 
             <div className="bg-white/90 backdrop-blur rounded-xl shadow-card border border-brand/15">
               <div className="px-4 py-3 border-b border-brand/15 bg-brand-softer/50 rounded-t-xl">
@@ -277,7 +407,7 @@ export const WebLeadFinder: React.FC<WebLeadFinderProps> = ({ onClose }) => {
                 </h4>
               </div>
               <div className="divide-y divide-brand/10 max-h-64 overflow-y-auto">
-                {activeResults.target_companies.length ? (
+                {activeResults.target_companies?.length ? (
                   activeResults.target_companies.map((company, index) => (
                     <div
                       key={index}
@@ -315,7 +445,7 @@ export const WebLeadFinder: React.FC<WebLeadFinderProps> = ({ onClose }) => {
                 Search Strategies
               </h4>
               <ul className="space-y-1.5">
-                {activeResults.search_strategies.length ? (
+                {activeResults.search_strategies?.length ? (
                   activeResults.search_strategies.map((strategy, index) => (
                     <li key={index} className="flex items-start gap-2">
                       <span className="mt-0.5 text-sm">🔍</span>
@@ -343,7 +473,7 @@ export const WebLeadFinder: React.FC<WebLeadFinderProps> = ({ onClose }) => {
                 Value Propositions by Industry
               </h4>
               <ul className="space-y-1.5">
-                {activeResults.value_propositions.length ? (
+                {activeResults.value_propositions?.length ? (
                   activeResults.value_propositions.map((proposition, index) => (
                     <li key={index} className="flex items-start gap-2">
                       <span className="mt-0.5 text-sm">💡</span>
@@ -363,7 +493,7 @@ export const WebLeadFinder: React.FC<WebLeadFinderProps> = ({ onClose }) => {
                 Recommended Outreach Channels
               </h4>
               <ul className="space-y-1.5">
-                {activeResults.outreach_channels.length ? (
+                {activeResults.outreach_channels?.length ? (
                   activeResults.outreach_channels.map((channel, index) => (
                     <li key={index} className="flex items-start gap-2">
                       <span className="mt-0.5 text-sm">📧</span>
@@ -387,7 +517,7 @@ export const WebLeadFinder: React.FC<WebLeadFinderProps> = ({ onClose }) => {
                     </h4>
                     <p className="text-xs text-ink/70">
                       Send personalized emails to all{" "}
-                      {activeResults.target_companies.length} companies
+                      {activeResults.target_companies?.length || 0} companies
                       automatically. Replies will be forwarded to your Telegram
                       and email.
                     </p>
@@ -507,7 +637,7 @@ export const WebLeadFinder: React.FC<WebLeadFinderProps> = ({ onClose }) => {
                     <p>
                       📨{" "}
                       <strong className="text-ink">
-                        {activeResults.target_companies.length} emails
+                        {activeResults.target_companies?.length || 0} emails
                       </strong>{" "}
                       will be sent automatically via n8n.
                     </p>

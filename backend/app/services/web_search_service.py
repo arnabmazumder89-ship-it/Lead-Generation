@@ -16,12 +16,14 @@ class WebSearchService:
     def __init__(self):
         self.google_api_key = settings.GOOGLE_API_KEY
         self.google_cx = settings.GOOGLE_SEARCH_ENGINE_ID
-        self.enabled = bool(self.google_api_key and self.google_cx)
+        # Check if both values exist and are not empty strings
+        self.enabled = bool(self.google_api_key and self.google_api_key.strip() and 
+                           self.google_cx and self.google_cx.strip())
         
         if self.enabled:
-            print(f"Web Search enabled with API key: {self.google_api_key[:10]}... and CX: {self.google_cx}")
+            print(f"✅ Web Search enabled - API key: {self.google_api_key[:10]}..., CX: {self.google_cx}")
         else:
-            print(f"Web Search disabled - API key: {bool(self.google_api_key)}, CX: {bool(self.google_cx)}")
+            print(f"⚠️  Web Search disabled - API key present: {bool(self.google_api_key and self.google_api_key.strip())}, CX present: {bool(self.google_cx and self.google_cx.strip())}")
     
     def search_google(self, query: str, num_results: int = 10) -> List[Dict[str, Any]]:
         """

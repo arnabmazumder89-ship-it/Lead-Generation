@@ -23,6 +23,12 @@ body {
       rgba(44, 53, 41, 0.15) 100%
     );
   color: #2f3c2c;
+  overflow-x: hidden;
+  max-width: 100vw;
+}
+
+* {
+  box-sizing: border-box;
 }
 
 code {

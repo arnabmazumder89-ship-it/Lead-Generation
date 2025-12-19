@@ -2,11 +2,12 @@ from typing import Dict, Optional, Any
 from ..core.config import settings
 from .gemini_service import GeminiService
 from .azure_openai_service import AzureOpenAIService
+from .openai_service import OpenAIService
 
 
 class UnifiedAIService:
     """
-    Unified AI service that automatically switches between Gemini and Azure OpenAI.
+    Unified AI service that automatically switches between OpenAI, Gemini, and Azure OpenAI.
     Intelligently selects the best available provider based on API key configuration.
     Provides a consistent interface regardless of the underlying AI provider.
     """
@@ -16,17 +17,19 @@ class UnifiedAIService:
         Initialize the AI service with automatic provider selection.
         
         Args:
-            preferred_provider: Optional preferred provider ("gemini" or "azure_openai")
+            preferred_provider: Optional preferred provider ("openai", "gemini", or "azure_openai")
                                If None, uses settings.AI_PROVIDER
         """
         self.preferred_provider = (preferred_provider or settings.AI_PROVIDER).lower()
         
-        # Initialize both services
+        # Initialize all services
+        self.openai_service = OpenAIService()
         self.gemini_service = GeminiService()
         self.azure_openai_service = AzureOpenAIService()
         
         # Store availability status
         self.available_providers = {
+            "openai": self.openai_service.enabled,
             "gemini": self.gemini_service.enabled,
             "azure_openai": self.azure_openai_service.enabled
         }
@@ -41,7 +44,11 @@ class UnifiedAIService:
     def _select_provider(self):
         """Select the best available AI provider with smart fallback."""
         # Try preferred provider first
-        if self.preferred_provider == "azure_openai" and self.azure_openai_service.enabled:
+        if self.preferred_provider == "openai" and self.openai_service.enabled:
+            self.active_service = self.openai_service
+            self.active_provider_name = "openai"
+            self.enabled = True
+        elif self.preferred_provider == "azure_openai" and self.azure_openai_service.enabled:
             self.active_service = self.azure_openai_service
             self.active_provider_name = "azure_openai"
             self.enabled = True
@@ -50,6 +57,11 @@ class UnifiedAIService:
             self.active_provider_name = "gemini"
             self.enabled = True
         # Fallback: try any available service
+        elif self.openai_service.enabled:
+            self.active_service = self.openai_service
+            self.active_provider_name = "openai"
+            self.enabled = True
+            print(f"⚠️ Preferred provider '{self.preferred_provider}' not available, using OpenAI")
         elif self.azure_openai_service.enabled:
             self.active_service = self.azure_openai_service
             self.active_provider_name = "azure_openai"
@@ -64,22 +76,22 @@ class UnifiedAIService:
             self.active_service = None
             self.active_provider_name = None
             self.enabled = False
-            print("❌ No AI providers available. Configure GEMINI_API_KEY or AZURE_OPENAI_API_KEY")
+            print("❌ No AI providers available. Configure OPENAI_API_KEY, GEMINI_API_KEY, or AZURE_OPENAI_API_KEY")
     
     def switch_provider(self, provider: str) -> bool:
         """
         Dynamically switch to a different AI provider.
         
         Args:
-            provider: Provider name ("gemini" or "azure_openai")
+            provider: Provider name ("openai", "gemini", or "azure_openai")
             
         Returns:
             True if switch was successful, False otherwise
         """
         provider = provider.lower()
         
-        if provider not in ["gemini", "azure_openai"]:
-            print(f"❌ Invalid provider: {provider}. Use 'gemini' or 'azure_openai'")
+        if provider not in ["openai", "gemini", "azure_openai"]:
+            print(f"❌ Invalid provider: {provider}. Use 'openai', 'gemini', or 'azure_openai'")
             return False
         
         if not self.available_providers.get(provider):
@@ -108,6 +120,10 @@ class UnifiedAIService:
             "enabled": self.enabled,
             "available_providers": self.available_providers,
             "providers": {
+                "openai": {
+                    "available": self.openai_service.enabled,
+                    "configured": bool(settings.OPENAI_API_KEY)
+                },
                 "gemini": {
                     "available": self.gemini_service.enabled,
                     "configured": bool(settings.GEMINI_API_KEY)
@@ -192,7 +208,9 @@ class UnifiedAIService:
         """Get the name of the currently active AI provider."""
         if not self.enabled:
             return "none"
-        if self.active_service == self.azure_openai_service:
+        if self.active_service == self.openai_service:
+            return "openai"
+        elif self.active_service == self.azure_openai_service:
             return "azure_openai"
         elif self.active_service == self.gemini_service:
             return "gemini"
