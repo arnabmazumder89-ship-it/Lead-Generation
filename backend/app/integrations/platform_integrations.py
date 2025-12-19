@@ -816,11 +816,351 @@ class IndeedIntegration:
         return []
 
 
+class YelpFusionIntegration:
+    """
+    Yelp Fusion API integration via RapidAPI for local business discovery.
+    Great for B2B lead generation targeting local businesses.
+    """
+    
+    RAPIDAPI_HOST = "yelp-business-search.p.rapidapi.com"
+    BASE_URL = "https://yelp-business-search.p.rapidapi.com/search"
+    
+    _instance = None
+    
+    def __new__(cls, api_key: Optional[str] = None):
+        """Singleton pattern for connection reuse."""
+        if cls._instance is None:
+            cls._instance = super().__new__(cls)
+        return cls._instance
+    
+    def __init__(self, api_key: Optional[str] = None):
+        if hasattr(self, 'initialized'):
+            return
+        self.api_key = api_key or os.getenv("RAPIDAPI_KEY")
+        self.session = get_http_session()
+        self.enabled = bool(self.api_key and self.api_key.strip())
+        self.initialized = True
+        
+        if self.enabled:
+            print(f"✅ Yelp Fusion enabled via RapidAPI")
+        else:
+            print(f"⚠️  Yelp Fusion disabled - RAPIDAPI_KEY not configured")
+    
+    def search_businesses(
+        self,
+        term: str = "software companies",
+        location: str = "San Francisco, CA",
+        categories: Optional[str] = None,
+        radius: int = 40000,  # in meters (max 40km)
+        limit: int = 20,
+        sort_by: str = "best_match"  # best_match, rating, review_count, distance
+    ) -> List[Dict[str, Any]]:
+        """
+        Search for businesses on Yelp.
+        
+        Args:
+            term: Search term (e.g., "software companies", "marketing agencies")
+            location: Location string (e.g., "San Francisco, CA", "New York")
+            categories: Yelp category filter (e.g., "it,software,professional")
+            radius: Search radius in meters (max 40000)
+            limit: Number of results (max 50)
+            sort_by: Sort order (best_match, rating, review_count, distance)
+        
+        Returns:
+            List of leads extracted from business listings
+        """
+        if not self.enabled:
+            print("Yelp Fusion not configured. Set RAPIDAPI_KEY in .env")
+            return []
+        
+        headers = {
+            "X-RapidAPI-Key": self.api_key,
+            "X-RapidAPI-Host": self.RAPIDAPI_HOST
+        }
+        
+        params = {
+            "term": term,
+            "location": location,
+            "radius": str(min(radius, 40000)),
+            "limit": str(min(limit, 50)),
+            "sort_by": sort_by
+        }
+        
+        if categories:
+            params["categories"] = categories
+        
+        try:
+            response = self.session.get(
+                self.BASE_URL,
+                headers=headers,
+                params=params,
+                timeout=15
+            )
+            response.raise_for_status()
+            data = response.json()
+            
+            businesses = data.get("businesses", [])
+            leads = self._transform_to_leads(businesses, term, location)
+            
+            print(f"Yelp Fusion found {len(leads)} businesses for: {term} in {location}")
+            return leads
+            
+        except requests.RequestException as e:
+            print(f"Yelp Fusion API error: {e}")
+            return []
+    
+    def _transform_to_leads(
+        self, 
+        businesses: List[Dict], 
+        search_term: str,
+        search_location: str
+    ) -> List[Dict[str, Any]]:
+        """Transform Yelp business data to lead format."""
+        leads = []
+        
+        for biz in businesses:
+            # Extract address
+            location_data = biz.get("location", {})
+            address_parts = location_data.get("display_address", [])
+            full_address = ", ".join(address_parts) if address_parts else ""
+            
+            # Extract categories
+            categories = biz.get("categories", [])
+            category_names = [cat.get("title", "") for cat in categories]
+            
+            # Generate email placeholder from business name
+            biz_name = biz.get("name", "Unknown Business")
+            slug = "".join(ch for ch in biz_name.lower() if ch.isalnum()) or "business"
+            placeholder_email = f"contact@{slug[:30]}.yelp"
+            
+            lead = {
+                "name": biz_name,
+                "email": placeholder_email,
+                "phone": biz.get("phone", "N/A") or "N/A",
+                "source": "yelp_fusion",
+                "source_id": biz.get("id"),
+                "company_size": None,
+                "extra_data": {
+                    "company": biz_name,
+                    "yelp_url": biz.get("url"),
+                    "image_url": biz.get("image_url"),
+                    "rating": biz.get("rating"),
+                    "review_count": biz.get("review_count"),
+                    "price": biz.get("price"),
+                    "categories": category_names,
+                    "address": full_address,
+                    "city": location_data.get("city"),
+                    "state": location_data.get("state"),
+                    "zip_code": location_data.get("zip_code"),
+                    "country": location_data.get("country"),
+                    "coordinates": biz.get("coordinates"),
+                    "is_closed": biz.get("is_closed", False),
+                    "search_term": search_term,
+                    "search_location": search_location,
+                }
+            }
+            
+            leads.append(lead)
+        
+        return leads
+
+
+class GoogleSearchIntegration:
+    """
+    Google Custom Search API integration for website/company discovery.
+    Enhanced wrapper around WebSearchService with lead extraction.
+    """
+    
+    BASE_URL = "https://www.googleapis.com/customsearch/v1"
+    
+    _instance = None
+    
+    def __new__(cls, api_key: Optional[str] = None, cx: Optional[str] = None):
+        """Singleton pattern for connection reuse."""
+        if cls._instance is None:
+            cls._instance = super().__new__(cls)
+        return cls._instance
+    
+    def __init__(self, api_key: Optional[str] = None, cx: Optional[str] = None):
+        if hasattr(self, 'initialized'):
+            return
+        self.api_key = api_key or os.getenv("GOOGLE_API_KEY")
+        self.cx = cx or os.getenv("GOOGLE_SEARCH_ENGINE_ID")
+        self.session = get_http_session()
+        self.enabled = bool(
+            self.api_key and self.api_key.strip() and 
+            self.cx and self.cx.strip()
+        )
+        self.initialized = True
+        
+        if self.enabled:
+            print(f"✅ Google Custom Search enabled")
+        else:
+            print(f"⚠️  Google Search disabled - GOOGLE_API_KEY or GOOGLE_SEARCH_ENGINE_ID not configured")
+    
+    def search_websites(
+        self,
+        query: str,
+        num_results: int = 10,
+        site_filter: Optional[str] = None,
+        file_type: Optional[str] = None
+    ) -> List[Dict[str, Any]]:
+        """
+        Search Google for websites/companies.
+        
+        Args:
+            query: Search query (e.g., "manufacturing companies automation")
+            num_results: Number of results (max 10 per request)
+            site_filter: Limit to specific site (e.g., "linkedin.com")
+            file_type: Filter by file type (e.g., "pdf")
+        
+        Returns:
+            List of leads extracted from search results
+        """
+        if not self.enabled:
+            print("Google Search not configured. Set GOOGLE_API_KEY and GOOGLE_SEARCH_ENGINE_ID")
+            return []
+        
+        # Build query with filters
+        full_query = query
+        if site_filter:
+            full_query = f"site:{site_filter} {query}"
+        if file_type:
+            full_query = f"filetype:{file_type} {full_query}"
+        
+        params = {
+            "key": self.api_key,
+            "cx": self.cx,
+            "q": full_query,
+            "num": min(num_results, 10)
+        }
+        
+        try:
+            response = self.session.get(
+                self.BASE_URL,
+                params=params,
+                timeout=10
+            )
+            response.raise_for_status()
+            data = response.json()
+            
+            items = data.get("items", [])
+            leads = self._transform_to_leads(items, query)
+            
+            print(f"Google Search found {len(leads)} results for: {query}")
+            return leads
+            
+        except requests.RequestException as e:
+            print(f"Google Search API error: {e}")
+            return []
+    
+    def _transform_to_leads(
+        self, 
+        items: List[Dict],
+        search_query: str
+    ) -> List[Dict[str, Any]]:
+        """Transform Google search results to lead format."""
+        from urllib.parse import urlparse
+        
+        leads = []
+        
+        for item in items:
+            url = item.get("link", "")
+            domain = urlparse(url).netloc if url else ""
+            title = item.get("title", "Unknown Website")
+            snippet = item.get("snippet", "")
+            
+            # Extract company name from title (usually "Company Name - ...")
+            company_name = title.split(" - ")[0].split(" | ")[0].strip()
+            
+            # Generate email placeholder from domain
+            clean_domain = domain.replace("www.", "")
+            placeholder_email = f"contact@{clean_domain}" if clean_domain else "contact@website.search"
+            
+            lead = {
+                "name": company_name or title,
+                "email": placeholder_email,
+                "phone": "N/A",
+                "source": "google_search",
+                "source_id": url,
+                "company_size": None,
+                "extra_data": {
+                    "company": company_name,
+                    "website": url,
+                    "domain": domain,
+                    "title": title,
+                    "snippet": snippet,
+                    "display_link": item.get("displayLink"),
+                    "search_query": search_query,
+                    "page_map": item.get("pagemap", {}),
+                }
+            }
+            
+            leads.append(lead)
+        
+        return leads
+    
+    def search_companies(
+        self,
+        industry: str,
+        keywords: List[str] = None,
+        location: Optional[str] = None,
+        num_results: int = 10
+    ) -> List[Dict[str, Any]]:
+        """
+        Search for companies in a specific industry.
+        
+        Args:
+            industry: Industry name (e.g., "manufacturing", "healthcare")
+            keywords: Additional keywords (e.g., ["automation", "software"])
+            location: Optional location filter
+            num_results: Number of results
+        
+        Returns:
+            List of leads from company websites
+        """
+        # Build search query
+        query_parts = [industry, "companies"]
+        if keywords:
+            query_parts.extend(keywords)
+        if location:
+            query_parts.append(location)
+        
+        query = " ".join(query_parts)
+        return self.search_websites(query, num_results)
+
+
 # ========== HELPER FUNCTIONS ==========
 
 def fetch_freelancer_leads(search_query: str = "automation crm") -> List[Dict[str, Any]]:
     """Fetch leads from Freelancer.com."""
     return FreelancerIntegration.parse_rss_feed(search_query=search_query, min_budget=500)
+
+
+def fetch_google_search_leads(query: str = "software companies", num_results: int = 10) -> List[Dict[str, Any]]:
+    """Fetch leads using Google Custom Search API."""
+    try:
+        google = GoogleSearchIntegration()
+        if google.enabled:
+            return google.search_websites(query=query, num_results=num_results)
+    except Exception as e:
+        print(f"Google Search error: {e}")
+    return []
+
+
+def fetch_yelp_leads(
+    term: str = "software companies",
+    location: str = "San Francisco, CA",
+    limit: int = 20
+) -> List[Dict[str, Any]]:
+    """Fetch leads using Yelp Fusion API via RapidAPI."""
+    try:
+        yelp = YelpFusionIntegration()
+        if yelp.enabled:
+            return yelp.search_businesses(term=term, location=location, limit=limit)
+    except Exception as e:
+        print(f"Yelp Fusion error: {e}")
+    return []
 
 
 def fetch_remoteok_leads(tag: str = "dev") -> List[Dict[str, Any]]:
@@ -948,6 +1288,24 @@ def get_available_platforms() -> Dict[str, Dict[str, Any]]:
             "configured": bool(os.getenv("INDEED_PUBLISHER_KEY")),
             "requires_api_key": True,
             "features": ["job_search", "company_search"]
+        },
+        "google_search": {
+            "name": "Google Custom Search",
+            "type": "api",
+            "category": "Website Search",
+            "tier": "premium",
+            "configured": bool(os.getenv("GOOGLE_API_KEY") and os.getenv("GOOGLE_SEARCH_ENGINE_ID")),
+            "requires_api_key": True,
+            "features": ["website_search", "company_discovery", "contact_extraction"]
+        },
+        "yelp_fusion": {
+            "name": "Yelp Fusion (RapidAPI)",
+            "type": "api",
+            "category": "Local Business",
+            "tier": "premium",
+            "configured": bool(os.getenv("RAPIDAPI_KEY")),
+            "requires_api_key": True,
+            "features": ["business_search", "location_based", "ratings", "contact_info"]
         }
     }
     
@@ -1016,6 +1374,13 @@ def search_all_platforms(
             
             elif platform == "weworkremotely":
                 leads = fetch_weworkremotely_leads("programming")[:max_results_per_platform]
+            
+            elif platform == "google_search":
+                leads = fetch_google_search_leads(query=query, num_results=min(max_results_per_platform, 10))
+            
+            elif platform == "yelp_fusion":
+                # For Yelp, use query as search term, default location
+                leads = fetch_yelp_leads(term=query, location="United States", limit=min(max_results_per_platform, 50))
             
             else:
                 leads = []

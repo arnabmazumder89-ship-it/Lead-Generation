@@ -146,6 +146,19 @@ uvicorn app.main:app --reload
 - LinkedIn/Google search strategies
 - Industry-specific value propositions
 
+### 7. Google Custom Search Integration ✅
+- Search websites and companies via Google Custom Search API
+- Extract company information from search results
+- Auto-import leads with deduplication
+- Configurable search filters (site, file type)
+
+### 8. Yelp Fusion Business Search ✅
+- **Local business discovery via RapidAPI**
+- Search businesses by term, location, and categories
+- Get business ratings, reviews, and contact info
+- Location-based radius search
+- Filter by rating, review count, or best match
+
 ---
 
 # Multi-Tenant Setup
@@ -297,7 +310,18 @@ LINKEDIN_EXPORT_PATH=/path/to/exports/linkedin_leads.csv
 # API Configuration (for n8n)
 API_BASE_URL=http://localhost:8000
 API_TOKEN=your_jwt_token_here
+
+# Google Custom Search API (for website/company search)
+# Get from: https://console.cloud.google.com/apis/credentials
+GOOGLE_API_KEY=your_google_api_key_here
+# Get from: https://programmablesearchengine.google.com/
+GOOGLE_SEARCH_ENGINE_ID=your_search_engine_cx_id
+
+# RapidAPI (for Yelp Fusion business search)
+# Get from: https://rapidapi.com/hub
+RAPIDAPI_KEY=your_rapidapi_key_here
 ```
+
 
 ### 4. Import n8n Workflows
 

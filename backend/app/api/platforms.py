@@ -80,6 +80,25 @@ class LinkedInEnrichRequest(BaseModel):
     create_lead: bool = True  # Auto-create lead from enriched data
 
 
+class GoogleSearchRequest(BaseModel):
+    """Google Custom Search API request."""
+    query: str = "software companies"
+    num_results: int = 10
+    site_filter: Optional[str] = None  # e.g., "linkedin.com"
+    auto_import: bool = True
+
+
+class YelpSearchRequest(BaseModel):
+    """Yelp Fusion API business search request."""
+    term: str = "software companies"
+    location: str = "San Francisco, CA"
+    categories: Optional[str] = None  # e.g., "it,software,professional"
+    radius: int = 40000  # meters (max 40km)
+    limit: int = 20
+    sort_by: str = "best_match"  # best_match, rating, review_count, distance
+    auto_import: bool = True
+
+
 # ========== Endpoints ==========
 
 @router.get("/list")
@@ -102,6 +121,8 @@ async def list_platforms(current_user: User = Depends(get_current_user)):
         "platforms": platforms,
         "categories": {
             "B2B Prospecting": ["apollo", "linkedin"],
+            "Website Search": ["google_search"],
+            "Local Business": ["yelp_fusion"],
             "Freelance Marketplace": ["upwork", "freelancer", "fiverr"],
             "Remote Jobs": ["remoteok", "weworkremotely"],
             "Startup Jobs": ["wellfound", "ycombinator"],
@@ -623,4 +644,176 @@ async def enrich_linkedin_profile(
         "profile_data": profile_data,
         "lead_created": request.create_lead,
         "lead_id": lead_id
+    }
+
+
+@router.post("/google/search")
+async def search_google(
+    request: GoogleSearchRequest,
+    background_tasks: BackgroundTasks,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+    tenant_id: Optional[int] = Depends(get_current_tenant)
+):
+    """
+    Search Google Custom Search API for websites and companies.
+    
+    Requires: GOOGLE_API_KEY and GOOGLE_SEARCH_ENGINE_ID environment variables
+    
+    Example:
+        {
+            "query": "manufacturing companies automation software",
+            "num_results": 10,
+            "site_filter": null,
+            "auto_import": true
+        }
+    """
+    from ..integrations.platform_integrations import GoogleSearchIntegration
+    
+    try:
+        google = GoogleSearchIntegration()
+    except Exception as e:
+        raise HTTPException(status_code=400, detail=f"Google Search not configured: {str(e)}")
+    
+    if not google.enabled:
+        raise HTTPException(
+            status_code=400, 
+            detail="Google Search not configured. Set GOOGLE_API_KEY and GOOGLE_SEARCH_ENGINE_ID in .env"
+        )
+    
+    # Execute search
+    leads = google.search_websites(
+        query=request.query,
+        num_results=request.num_results,
+        site_filter=request.site_filter
+    )
+    
+    # Import if requested
+    imported = 0
+    batch_id = None
+    
+    if request.auto_import and leads:
+        batch_id = str(uuid.uuid4())
+        lead_creates = [LeadCreate(**lead) for lead in leads]
+        
+        bulk_data = BulkLeadCreate(
+            leads=lead_creates,
+            skip_duplicates=True,
+            import_batch_id=batch_id
+        )
+        
+        import_result = LeadService.bulk_import_leads(db, bulk_data, tenant_id or 1)
+        imported = import_result.imported
+        
+        background_tasks.add_task(
+            N8nWebhook.trigger_event,
+            event="google_search_completed",
+            data={
+                "batch_id": batch_id,
+                "query": request.query,
+                "total_found": len(leads),
+                "total_imported": imported
+            }
+        )
+    
+    return {
+        "success": True,
+        "platform": "google_search",
+        "query": request.query,
+        "total_found": len(leads),
+        "total_imported": imported,
+        "import_batch_id": batch_id,
+        "leads": leads if not request.auto_import else []
+    }
+
+
+@router.post("/yelp/search")
+async def search_yelp(
+    request: YelpSearchRequest,
+    background_tasks: BackgroundTasks,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+    tenant_id: Optional[int] = Depends(get_current_tenant)
+):
+    """
+    Search Yelp Fusion API (via RapidAPI) for local businesses.
+    
+    Great for B2B lead generation targeting local businesses.
+    
+    Requires: RAPIDAPI_KEY environment variable
+    
+    Example:
+        {
+            "term": "software companies",
+            "location": "San Francisco, CA",
+            "categories": "it,software,professional",
+            "radius": 40000,
+            "limit": 20,
+            "sort_by": "best_match",
+            "auto_import": true
+        }
+    
+    Sort options: best_match, rating, review_count, distance
+    """
+    from ..integrations.platform_integrations import YelpFusionIntegration
+    
+    try:
+        yelp = YelpFusionIntegration()
+    except Exception as e:
+        raise HTTPException(status_code=400, detail=f"Yelp Fusion not configured: {str(e)}")
+    
+    if not yelp.enabled:
+        raise HTTPException(
+            status_code=400, 
+            detail="Yelp Fusion not configured. Set RAPIDAPI_KEY in .env"
+        )
+    
+    # Execute search
+    leads = yelp.search_businesses(
+        term=request.term,
+        location=request.location,
+        categories=request.categories,
+        radius=request.radius,
+        limit=request.limit,
+        sort_by=request.sort_by
+    )
+    
+    # Import if requested
+    imported = 0
+    batch_id = None
+    
+    if request.auto_import and leads:
+        batch_id = str(uuid.uuid4())
+        lead_creates = [LeadCreate(**lead) for lead in leads]
+        
+        bulk_data = BulkLeadCreate(
+            leads=lead_creates,
+            skip_duplicates=True,
+            import_batch_id=batch_id
+        )
+        
+        import_result = LeadService.bulk_import_leads(db, bulk_data, tenant_id or 1)
+        imported = import_result.imported
+        
+        background_tasks.add_task(
+            N8nWebhook.trigger_event,
+            event="yelp_search_completed",
+            data={
+                "batch_id": batch_id,
+                "term": request.term,
+                "location": request.location,
+                "total_found": len(leads),
+                "total_imported": imported
+            }
+        )
+    
+    return {
+        "success": True,
+        "platform": "yelp_fusion",
+        "term": request.term,
+        "location": request.location,
+        "total_found": len(leads),
+        "total_imported": imported,
+        "import_batch_id": batch_id,
+        "leads": leads if not request.auto_import else []
     }

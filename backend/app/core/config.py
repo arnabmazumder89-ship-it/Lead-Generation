@@ -76,6 +76,9 @@ class Settings(BaseSettings):
     GOOGLE_API_KEY: Optional[str] = None
     GOOGLE_SEARCH_ENGINE_ID: Optional[str] = None
     
+    # RapidAPI (for Yelp Fusion and other services)
+    RAPIDAPI_KEY: Optional[str] = None
+    
     # CORS
     ALLOWED_ORIGINS: list[str] = ["http://localhost:5173", "http://localhost:3000"]
     
