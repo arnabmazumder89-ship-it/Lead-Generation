@@ -1,0 +1,404 @@
+{
+  "name": "Unified Lead Automation Workflow",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "leads",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "name": "Webhook - All Events",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 1,
+      "position": [250, 400],
+      "webhookId": "unified-lead-webhook"
+    },
+    {
+      "parameters": {
+        "rules": {
+          "rules": [
+            {
+              "conditions": {
+                "string": [
+                  {
+                    "value1": "={{ $json.event }}",
+                    "operation": "equals",
+                    "value2": "lead_created"
+                  }
+                ]
+              },
+              "renameOutput": true,
+              "outputKey": "lead_created"
+            },
+            {
+              "conditions": {
+                "string": [
+                  {
+                    "value1": "={{ $json.event }}",
+                    "operation": "equals",
+                    "value2": "high_intent_lead"
+                  }
+                ]
+              },
+              "renameOutput": true,
+              "outputKey": "high_intent_lead"
+            },
+            {
+              "conditions": {
+                "string": [
+                  {
+                    "value1": "={{ $json.event }}",
+                    "operation": "equals",
+                    "value2": "lead_converted"
+                  }
+                ]
+              },
+              "renameOutput": true,
+              "outputKey": "lead_converted"
+            },
+            {
+              "conditions": {
+                "string": [
+                  {
+                    "value1": "={{ $json.event }}",
+                    "operation": "equals",
+                    "value2": "lead_follow_up"
+                  }
+                ]
+              },
+              "renameOutput": true,
+              "outputKey": "lead_follow_up"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "name": "Route by Event Type",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 1,
+      "position": [450, 400]
+    },
+    {
+      "parameters": {
+        "functionCode": "// Send Welcome Email for new lead\nconst leadData = items[0].json;\n\nreturn [\n  {\n    json: {\n      to: leadData.email,\n      subject: 'Welcome! We received your inquiry',\n      body: `Hi ${leadData.name},\\n\\nThank you for your interest! We've received your inquiry and will get back to you shortly.\\n\\nBest regards,\\nThe Team`,\n      leadData: leadData\n    }\n  }\n];"
+      },
+      "name": "Send Welcome Email",
+      "type": "n8n-nodes-base.function",
+      "typeVersion": 1,
+      "position": [700, 200]
+    },
+    {
+      "parameters": {
+        "functionCode": "// Notify Sales Team\nconst leadData = items[0].json;\n\nreturn [\n  {\n    json: {\n      message: `🎯 New Lead: ${leadData.name}`,\n      details: `Email: ${leadData.email}\\nPhone: ${leadData.phone}\\nSource: ${leadData.source}\\nScore: ${leadData.lead_score || 0}\\nLead ID: ${leadData.lead_id}`,\n      leadData: leadData\n    }\n  }\n];"
+      },
+      "name": "Notify Sales",
+      "type": "n8n-nodes-base.function",
+      "typeVersion": 1,
+      "position": [700, 300]
+    },
+    {
+      "parameters": {
+        "functionCode": "// Schedule 24h follow-up\nconst leadData = items[0].json;\nconst followUpDate = new Date();\nfollowUpDate.setHours(followUpDate.getHours() + 24);\n\nreturn [\n  {\n    json: {\n      lead_id: leadData.lead_id,\n      scheduled_for: followUpDate.toISOString(),\n      action: 'follow_up',\n      message: `Follow up with ${leadData.name}`,\n      leadData: leadData\n    }\n  }\n];"
+      },
+      "name": "Schedule Follow-up",
+      "type": "n8n-nodes-base.function",
+      "typeVersion": 1,
+      "position": [700, 400]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "number": [
+            {
+              "value1": "={{ $json.lead_score }}",
+              "operation": "largerEqual",
+              "value2": 60
+            }
+          ]
+        }
+      },
+      "name": "Check High Intent",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 1,
+      "position": [700, 100]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "number": [
+            {
+              "value1": "={{ $json.lead_score }}",
+              "operation": "largerEqual",
+              "value2": 80
+            }
+          ]
+        }
+      },
+      "name": "Check Very High Score",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 1,
+      "position": [900, 50]
+    },
+    {
+      "parameters": {
+        "functionCode": "// Alert sales director for very high score leads\nconst leadData = items[0].json;\n\nreturn [\n  {\n    json: {\n      to: 'sales-director@company.com',\n      subject: '🔥 VERY HIGH INTENT LEAD - Immediate Action',\n      body: `URGENT: Very High-Priority Lead\\n\\n🎯 Score: ${leadData.lead_score}\\n👤 Name: ${leadData.name}\\n📧 Email: ${leadData.email}\\n📱 Phone: ${leadData.phone}\\n📊 Source: ${leadData.source}\\n\\n⚡ ACTION: Call within 5 minutes`,\n      leadData: leadData\n    }\n  }\n];"
+      },
+      "name": "Alert Director - Very High",
+      "type": "n8n-nodes-base.function",
+      "typeVersion": 1,
+      "position": [1100, 0]
+    },
+    {
+      "parameters": {
+        "functionCode": "// Alert sales team for high score leads\nconst leadData = items[0].json;\n\nreturn [\n  {\n    json: {\n      to: 'sales-team@company.com',\n      subject: '⭐ High-Priority Lead',\n      body: `High-Intent Lead Notification\\n\\n🎯 Score: ${leadData.lead_score}\\n👤 Name: ${leadData.name}\\n📧 Email: ${leadData.email}\\n📱 Phone: ${leadData.phone}\\n📊 Source: ${leadData.source}\\n\\n⚡ Contact within 1 hour`,\n      leadData: leadData\n    }\n  }\n];"
+      },
+      "name": "Alert Team - High",
+      "type": "n8n-nodes-base.function",
+      "typeVersion": 1,
+      "position": [1100, 100]
+    },
+    {
+      "parameters": {
+        "functionCode": "// Send demo booking email\nconst leadData = items[0].json;\n\nreturn [\n  {\n    json: {\n      to: leadData.email,\n      subject: 'Book Your Free Automation Audit',\n      body: `Hi ${leadData.name},\\n\\nBased on your profile, you qualify for our premium automation audit!\\n\\nBook a demo: [CALENDAR_LINK]\\n\\nBest regards,\\nThe Team`,\n      leadData: leadData\n    }\n  }\n];"
+      },
+      "name": "Send Demo Booking Email",
+      "type": "n8n-nodes-base.function",
+      "typeVersion": 1,
+      "position": [1100, 200]
+    },
+    {
+      "parameters": {
+        "functionCode": "// Send conversion congratulations\nconst leadData = items[0].json;\n\nreturn [\n  {\n    json: {\n      to: leadData.email,\n      subject: '🎉 Welcome Aboard!',\n      body: `Hi ${leadData.name},\\n\\nWelcome to our family! We're excited to start working with you.\\n\\nNext steps:\\n1. Onboarding call scheduled\\n2. Account setup\\n3. Implementation plan\\n\\nThank you for choosing us!`,\n      leadData: leadData\n    }\n  }\n];"
+      },
+      "name": "Send Conversion Email",
+      "type": "n8n-nodes-base.function",
+      "typeVersion": 1,
+      "position": [700, 500]
+    },
+    {
+      "parameters": {
+        "functionCode": "// Notify team of conversion\nconst leadData = items[0].json;\n\nreturn [\n  {\n    json: {\n      message: `🎊 CONVERSION: ${leadData.name}`,\n      details: `Lead ${leadData.lead_id} has converted!\\nSource: ${leadData.source}\\nScore: ${leadData.lead_score}`,\n      leadData: leadData\n    }\n  }\n];"
+      },
+      "name": "Notify Team - Conversion",
+      "type": "n8n-nodes-base.function",
+      "typeVersion": 1,
+      "position": [700, 600]
+    },
+    {
+      "parameters": {
+        "functionCode": "// Send follow-up reminder\nconst leadData = items[0].json;\n\nreturn [\n  {\n    json: {\n      to: leadData.email,\n      subject: 'Following Up on Your Inquiry',\n      body: `Hi ${leadData.name},\\n\\nJust checking in! Have you had a chance to consider our solution?\\n\\nI'd love to answer any questions you might have.\\n\\nBest regards,\\nThe Team`,\n      leadData: leadData\n    }\n  }\n];"
+      },
+      "name": "Send Follow-up Email",
+      "type": "n8n-nodes-base.function",
+      "typeVersion": 1,
+      "position": [700, 700]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { \"success\": true, \"message\": \"Event processed\", \"event\": $json.event } }}"
+      },
+      "name": "Respond to Webhook",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1,
+      "position": [1300, 400]
+    }
+  ],
+  "connections": {
+    "Webhook - All Events": {
+      "main": [
+        [
+          {
+            "node": "Route by Event Type",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Route by Event Type": {
+      "main": [
+        [
+          {
+            "node": "Send Welcome Email",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Notify Sales",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Schedule Follow-up",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Check High Intent",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Check Very High Score",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Send Conversion Email",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Notify Team - Conversion",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Send Follow-up Email",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check High Intent": {
+      "main": [
+        [
+          {
+            "node": "Send Demo Booking Email",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check Very High Score": {
+      "main": [
+        [
+          {
+            "node": "Alert Director - Very High",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Alert Team - High",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send Welcome Email": {
+      "main": [
+        [
+          {
+            "node": "Respond to Webhook",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Notify Sales": {
+      "main": [
+        [
+          {
+            "node": "Respond to Webhook",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Schedule Follow-up": {
+      "main": [
+        [
+          {
+            "node": "Respond to Webhook",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Alert Director - Very High": {
+      "main": [
+        [
+          {
+            "node": "Respond to Webhook",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Alert Team - High": {
+      "main": [
+        [
+          {
+            "node": "Respond to Webhook",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send Demo Booking Email": {
+      "main": [
+        [
+          {
+            "node": "Respond to Webhook",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send Conversion Email": {
+      "main": [
+        [
+          {
+            "node": "Respond to Webhook",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Notify Team - Conversion": {
+      "main": [
+        [
+          {
+            "node": "Respond to Webhook",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send Follow-up Email": {
+      "main": [
+        [
+          {
+            "node": "Respond to Webhook",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  }
+}
