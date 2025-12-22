@@ -88,14 +88,20 @@ class GoogleSearchRequest(BaseModel):
     auto_import: bool = True
 
 
-class YelpSearchRequest(BaseModel):
-    """Yelp Fusion API business search request."""
-    term: str = "software companies"
+class YellowPagesSearchRequest(BaseModel):
+    """Yellow Pages business search request (FREE - no API key needed)."""
+    term: str = "restaurants"
     location: str = "San Francisco, CA"
-    categories: Optional[str] = None  # e.g., "it,software,professional"
-    radius: int = 40000  # meters (max 40km)
-    limit: int = 20
-    sort_by: str = "best_match"  # best_match, rating, review_count, distance
+    limit: int = 30
+    auto_import: bool = True
+
+
+class GoogleMapsSearchRequest(BaseModel):
+    """Google Maps Places API business search request."""
+    query: str = "restaurants"
+    location: Optional[str] = "New York, NY"  # City, state, or address
+    radius: int = 50000  # meters (max 50km)
+    limit: int = 60  # max 60 results from Google Maps API
     auto_import: bool = True
 
 
@@ -122,14 +128,130 @@ async def list_platforms(current_user: User = Depends(get_current_user)):
         "categories": {
             "B2B Prospecting": ["apollo", "linkedin"],
             "Website Search": ["google_search"],
-            "Local Business": ["yelp_fusion"],
+            "Local Business": ["google_maps", "yellow_pages"],
+            "Developer Search": ["github", "devto"],
+            "Designer Community": ["dribbble"],
+            "Community Search": ["reddit"],
+            "Startup Discovery": ["producthunt"],
             "Freelance Marketplace": ["upwork", "freelancer", "fiverr"],
             "Remote Jobs": ["remoteok", "weworkremotely"],
             "Startup Jobs": ["wellfound", "ycombinator"],
-            "Tech Jobs": ["stackoverflow"],
+            "Tech Jobs": ["stackoverflow", "hackernews"],
             "General Jobs": ["indeed"]
         }
     }
+
+
+@router.post("/search-all-no-ai", response_model=PlatformSearchResponse)
+async def search_all_platforms_no_ai(
+    request: PlatformSearchRequest,
+    background_tasks: BackgroundTasks,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+    tenant_id: Optional[int] = Depends(get_current_tenant)
+):
+    """
+    Search multiple platforms for leads WITHOUT AI assistance.
+    
+    This endpoint performs traditional keyword-based search across configured platforms:
+    - Apollo.io
+    - LinkedIn (Proxycurl/Phantombuster)
+    - Upwork
+    - Freelancer
+    - RemoteOK
+    - WeWorkRemotely
+    
+    No AI is used for searching - only direct platform API calls with your query.
+    Use /ai/analyze-found-leads endpoint afterwards to analyze results with AI.
+    
+    Example:
+        {
+            "platforms": ["apollo", "upwork", "linkedin"],
+            "query": "software engineer automation",
+            "max_results_per_platform": 50,
+            "auto_import": true
+        }
+    """
+    # Validate platforms
+    available = get_available_platforms()
+    invalid_platforms = [p for p in request.platforms if p not in available]
+    if invalid_platforms:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Invalid platforms: {invalid_platforms}"
+        )
+    
+    # Check which platforms are configured
+    unconfigured = [p for p in request.platforms if not available[p]["configured"]]
+    if unconfigured:
+        return PlatformSearchResponse(
+            success=False,
+            platforms_searched=[],
+            total_leads_found=0,
+            total_leads_imported=0,
+            results_by_platform={},
+            message=f"⚠️ Platforms not configured: {', '.join(unconfigured)}. Check API keys in .env"
+        )
+    
+    # Execute search WITHOUT AI - direct keyword search
+    print(f"Searching platforms WITHOUT AI: {request.platforms}")
+    print(f"Search query (keyword-based): {request.query}")
+    
+    batch_id = str(uuid.uuid4())
+    
+    results = search_all_platforms(
+        query=request.query,
+        platforms=request.platforms,
+        max_results_per_platform=request.max_results_per_platform
+    )
+    
+    # Count results
+    total_found = sum(len(leads) for leads in results.values())
+    results_count = {platform: len(leads) for platform, leads in results.items()}
+    
+    print(f"Platform search results (NO AI): {results_count}")
+    
+    # Import if requested
+    total_imported = 0
+    if request.auto_import and total_found > 0:
+        all_leads = []
+        for platform, platform_leads in results.items():
+            for lead_data in platform_leads:
+                all_leads.append(LeadCreate(**lead_data))
+        
+        if all_leads:
+            bulk_data = BulkLeadCreate(
+                leads=all_leads,
+                skip_duplicates=True,
+                import_batch_id=batch_id
+            )
+            
+            import_result = LeadService.bulk_import_leads(db, bulk_data, tenant_id or 1)
+            total_imported = import_result.imported
+            
+            # Trigger webhook for bulk import
+            background_tasks.add_task(
+                N8nWebhook.trigger_event,
+                event="platform_search_completed",
+                data={
+                    "batch_id": batch_id,
+                    "platforms": request.platforms,
+                    "total_found": total_found,
+                    "total_imported": total_imported,
+                    "results": results_count,
+                    "ai_used": False
+                }
+            )
+    
+    return PlatformSearchResponse(
+        success=True,
+        platforms_searched=request.platforms,
+        total_leads_found=total_found,
+        total_leads_imported=total_imported,
+        results_by_platform=results_count,
+        import_batch_id=batch_id,
+        message=f"Found {total_found} leads across {len(request.platforms)} platforms (NO AI). Imported {total_imported} new leads."
+    )
 
 
 @router.post("/search", response_model=PlatformSearchResponse)
@@ -727,55 +849,43 @@ async def search_google(
     }
 
 
-@router.post("/yelp/search")
-async def search_yelp(
-    request: YelpSearchRequest,
+@router.post("/yellow-pages/search")
+async def search_yellow_pages(
+    request: YellowPagesSearchRequest,
     background_tasks: BackgroundTasks,
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
     tenant_id: Optional[int] = Depends(get_current_tenant)
 ):
     """
-    Search Yelp Fusion API (via RapidAPI) for local businesses.
+    Search Yellow Pages for local businesses (FREE - no API key needed!).
     
-    Great for B2B lead generation targeting local businesses.
-    
-    Requires: RAPIDAPI_KEY environment variable
+    Great for B2B and B2C lead generation with local business targeting.
+    Uses web scraping - completely FREE with no rate limits.
     
     Example:
         {
-            "term": "software companies",
-            "location": "San Francisco, CA",
-            "categories": "it,software,professional",
-            "radius": 40000,
-            "limit": 20,
-            "sort_by": "best_match",
+            "term": "plumber",
+            "location": "Los Angeles, CA",
+            "limit": 30,
             "auto_import": true
         }
     
-    Sort options: best_match, rating, review_count, distance
+    Popular search terms: dentist, plumber, lawyer, restaurant, 
+    software company, real estate agent, accountant, contractor
     """
-    from ..integrations.platform_integrations import YelpFusionIntegration
+    from ..integrations.platform_integrations import YellowPagesIntegration
     
     try:
-        yelp = YelpFusionIntegration()
+        yp = YellowPagesIntegration()
     except Exception as e:
-        raise HTTPException(status_code=400, detail=f"Yelp Fusion not configured: {str(e)}")
-    
-    if not yelp.enabled:
-        raise HTTPException(
-            status_code=400, 
-            detail="Yelp Fusion not configured. Set RAPIDAPI_KEY in .env"
-        )
+        raise HTTPException(status_code=400, detail=f"Yellow Pages error: {str(e)}")
     
     # Execute search
-    leads = yelp.search_businesses(
+    leads = yp.search_businesses(
         term=request.term,
         location=request.location,
-        categories=request.categories,
-        radius=request.radius,
-        limit=request.limit,
-        sort_by=request.sort_by
+        limit=request.limit
     )
     
     # Import if requested
@@ -797,7 +907,7 @@ async def search_yelp(
         
         background_tasks.add_task(
             N8nWebhook.trigger_event,
-            event="yelp_search_completed",
+            event="yellow_pages_search_completed",
             data={
                 "batch_id": batch_id,
                 "term": request.term,
@@ -809,8 +919,97 @@ async def search_yelp(
     
     return {
         "success": True,
-        "platform": "yelp_fusion",
+        "platform": "yellow_pages",
         "term": request.term,
+        "location": request.location,
+        "total_found": len(leads),
+        "total_imported": imported,
+        "import_batch_id": batch_id,
+        "leads": leads if not request.auto_import else []
+    }
+
+@router.post("/google-maps/search")
+async def search_google_maps(
+    request: GoogleMapsSearchRequest,
+    background_tasks: BackgroundTasks,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+    tenant_id: Optional[int] = Depends(get_current_tenant)
+):
+    """
+    Search Google Maps Places API for local businesses.
+    
+    Ideal for B2B and B2C lead generation with location-based targeting.
+    Retrieves business name, address, phone, website, ratings, and hours.
+    
+    Requires: GOOGLE_MAPS_API_KEY or GOOGLE_API_KEY environment variable
+    
+    Example:
+        {
+            "query": "dentist",
+            "location": "Los Angeles, CA",
+            "radius": 25000,
+            "limit": 60,
+            "auto_import": true
+        }
+    
+    Note: Google Maps API doesn't provide email addresses directly.
+    You can use other enrichment services to find emails based on business website.
+    """
+    from ..integrations.platform_integrations import GoogleMapsIntegration
+    
+    try:
+        google_maps = GoogleMapsIntegration()
+    except Exception as e:
+        raise HTTPException(status_code=400, detail=f"Google Maps not configured: {str(e)}")
+    
+    if not google_maps.enabled:
+        raise HTTPException(
+            status_code=400, 
+            detail="Google Maps not configured. Set GOOGLE_MAPS_API_KEY or GOOGLE_API_KEY in .env"
+        )
+    
+    # Execute search
+    leads = google_maps.search_places(
+        query=request.query,
+        location=request.location,
+        radius=request.radius,
+        limit=request.limit
+    )
+    
+    # Import if requested
+    imported = 0
+    batch_id = None
+    
+    if request.auto_import and leads:
+        batch_id = str(uuid.uuid4())
+        lead_creates = [LeadCreate(**lead) for lead in leads]
+        
+        bulk_data = BulkLeadCreate(
+            leads=lead_creates,
+            skip_duplicates=True,
+            import_batch_id=batch_id
+        )
+        
+        import_result = LeadService.bulk_import_leads(db, bulk_data, tenant_id or 1)
+        imported = import_result.imported
+        
+        background_tasks.add_task(
+            N8nWebhook.trigger_event,
+            event="google_maps_search_completed",
+            data={
+                "batch_id": batch_id,
+                "query": request.query,
+                "location": request.location,
+                "total_found": len(leads),
+                "total_imported": imported
+            }
+        )
+    
+    return {
+        "success": True,
+        "platform": "google_maps",
+        "query": request.query,
         "location": request.location,
         "total_found": len(leads),
         "total_imported": imported,

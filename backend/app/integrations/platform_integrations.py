@@ -146,6 +146,199 @@ class ApolloIntegration:
         return list(filter(None, map(transform_person, people)))
 
 
+class GoogleMapsIntegration:
+    """
+    Google Maps Places API integration for local business lead generation.
+    Searches for businesses by category/keyword and location with rich data.
+    """
+    
+    BASE_URL = "https://maps.googleapis.com/maps/api/place"
+    _instance = None
+    
+    def __new__(cls, api_key: Optional[str] = None):
+        """Singleton pattern for connection reuse."""
+        if cls._instance is None:
+            cls._instance = super().__new__(cls)
+        return cls._instance
+    
+    def __init__(self, api_key: Optional[str] = None):
+        if hasattr(self, '_initialized'):
+            return
+        self.api_key = api_key or os.getenv("GOOGLE_MAPS_API_KEY") or os.getenv("GOOGLE_API_KEY")
+        self.enabled = bool(self.api_key)
+        self.session = get_http_session()
+        self._initialized = True
+    
+    def search_places(
+        self, 
+        query: str, 
+        location: Optional[str] = None,
+        radius: int = 50000,  # 50km default
+        limit: int = 60
+    ) -> List[Dict[str, Any]]:
+        """
+        Search for businesses on Google Maps.
+        
+        Args:
+            query: Business type/keyword (e.g., "restaurant", "plumber", "real estate agent")
+            location: City/address (e.g., "New York, NY", "San Francisco")
+            radius: Search radius in meters (max 50,000)
+            limit: Maximum number of results (API returns max 60)
+        
+        Returns:
+            List of business leads with contact info and details
+        """
+        if not self.enabled:
+            raise ValueError("Google Maps API key not configured")
+        
+        leads = []
+        
+        # Step 1: Text search to find places
+        text_search_url = f"{self.BASE_URL}/textsearch/json"
+        search_query = f"{query} in {location}" if location else query
+        
+        params = {
+            "query": search_query,
+            "key": self.api_key
+        }
+        
+        if location and not any(x in query.lower() for x in ['in ', 'near ']):
+            # Geocode location first to get lat/lng
+            geocode_url = "https://maps.googleapis.com/maps/api/geocode/json"
+            geo_params = {"address": location, "key": self.api_key}
+            
+            try:
+                geo_response = self.session.get(geocode_url, params=geo_params, timeout=10)
+                geo_data = geo_response.json()
+                
+                if geo_data.get("results"):
+                    loc = geo_data["results"][0]["geometry"]["location"]
+                    params["location"] = f"{loc['lat']},{loc['lng']}"
+                    params["radius"] = radius
+            except Exception as e:
+                print(f"Geocoding warning: {e}")
+        
+        try:
+            # Initial search
+            response = self.session.get(text_search_url, params=params, timeout=15)
+            response.raise_for_status()
+            data = response.json()
+            
+            if data.get("status") not in ["OK", "ZERO_RESULTS"]:
+                raise ValueError(f"Google Maps API error: {data.get('status')} - {data.get('error_message', '')}")
+            
+            places = data.get("results", [])
+            
+            # Pagination - get more results if available
+            next_page_token = data.get("next_page_token")
+            while next_page_token and len(places) < limit:
+                time.sleep(2)  # Required delay for next_page_token
+                page_params = {"pagetoken": next_page_token, "key": self.api_key}
+                page_response = self.session.get(text_search_url, params=page_params, timeout=15)
+                page_data = page_response.json()
+                
+                if page_data.get("status") == "OK":
+                    places.extend(page_data.get("results", []))
+                    next_page_token = page_data.get("next_page_token")
+                else:
+                    break
+            
+            # Step 2: Get detailed info for each place
+            leads = self._get_place_details_batch(places[:limit])
+            
+        except requests.exceptions.RequestException as e:
+            raise ValueError(f"Google Maps API request failed: {str(e)}")
+        
+        return leads
+    
+    def _get_place_details_batch(self, places: List[Dict]) -> List[Dict[str, Any]]:
+        """Get detailed information for multiple places in parallel."""
+        def get_details(place: Dict) -> Optional[Dict[str, Any]]:
+            try:
+                place_id = place.get("place_id")
+                if not place_id:
+                    return None
+                
+                # Get detailed place information
+                details_url = f"{self.BASE_URL}/details/json"
+                params = {
+                    "place_id": place_id,
+                    "fields": "name,formatted_address,formatted_phone_number,international_phone_number,website,rating,user_ratings_total,opening_hours,types,geometry,business_status",
+                    "key": self.api_key
+                }
+                
+                response = self.session.get(details_url, params=params, timeout=10)
+                details_data = response.json()
+                
+                if details_data.get("status") != "OK":
+                    return self._transform_place_basic(place)
+                
+                return self._transform_place_detailed(details_data.get("result", {}), place)
+                
+            except Exception as e:
+                print(f"Error fetching place details: {e}")
+                return self._transform_place_basic(place)
+        
+        # Use parallel execution for better performance
+        max_workers = min(10, len(places))
+        with ThreadPoolExecutor(max_workers=max_workers) as executor:
+            results = list(executor.map(get_details, places))
+        
+        return [r for r in results if r is not None]
+    
+    def _transform_place_basic(self, place: Dict) -> Dict[str, Any]:
+        """Transform basic place data to Lead format (fallback when details fail)."""
+        return {
+            "name": place.get("name", "Unknown Business"),
+            "email": "",  # Not available in basic data
+            "phone": place.get("formatted_phone_number", "N/A"),
+            "source": "google_maps",
+            "source_id": place.get("place_id"),
+            "extra_data": {
+                "address": place.get("formatted_address", ""),
+                "rating": place.get("rating"),
+                "total_ratings": place.get("user_ratings_total"),
+                "types": place.get("types", []),
+                "location": {
+                    "lat": place.get("geometry", {}).get("location", {}).get("lat"),
+                    "lng": place.get("geometry", {}).get("location", {}).get("lng")
+                }
+            }
+        }
+    
+    def _transform_place_detailed(self, result: Dict, basic_place: Dict) -> Dict[str, Any]:
+        """Transform detailed place data to Lead format."""
+        # Extract phone number (prefer international format)
+        phone = (result.get("international_phone_number") or 
+                result.get("formatted_phone_number") or 
+                basic_place.get("formatted_phone_number", "N/A"))
+        
+        # Try to extract email from website (not provided by API directly)
+        website = result.get("website", "")
+        
+        return {
+            "name": result.get("name", basic_place.get("name", "Unknown Business")),
+            "email": "",  # Google Maps API doesn't provide emails
+            "phone": phone,
+            "source": "google_maps",
+            "source_id": result.get("place_id") or basic_place.get("place_id"),
+            "extra_data": {
+                "address": result.get("formatted_address", ""),
+                "website": website,
+                "rating": result.get("rating"),
+                "total_ratings": result.get("user_ratings_total"),
+                "business_status": result.get("business_status"),
+                "types": result.get("types", []),
+                "opening_hours": result.get("opening_hours", {}).get("weekday_text", []),
+                "location": {
+                    "lat": result.get("geometry", {}).get("location", {}).get("lat"),
+                    "lng": result.get("geometry", {}).get("location", {}).get("lng")
+                },
+                "google_maps_url": f"https://www.google.com/maps/place/?q=place_id:{result.get('place_id', '')}"
+            }
+        }
+
+
 class LinkedInIntegration:
     """
     LinkedIn integration with multiple providers (optimized with connection pooling):
@@ -561,6 +754,33 @@ def fetch_upwork_leads() -> List[Dict[str, Any]]:
     )
 
 
+def fetch_google_maps_leads(
+    query: str = "restaurant",
+    location: str = "New York, NY",
+    radius: int = 50000,
+    limit: int = 60
+) -> List[Dict[str, Any]]:
+    """
+    Fetch business leads from Google Maps.
+    
+    Args:
+        query: Business type/keyword (e.g., "plumber", "real estate agent")
+        location: City or address to search in
+        radius: Search radius in meters (default 50km)
+        limit: Maximum number of results (max 60)
+    
+    Returns:
+        List of business leads with contact info
+    """
+    google_maps = GoogleMapsIntegration()
+    return google_maps.search_places(
+        query=query,
+        location=location,
+        radius=radius,
+        limit=limit
+    )
+
+
 class FreelancerIntegration:
     """Freelancer.com RSS feed and project search."""
     
@@ -816,153 +1036,750 @@ class IndeedIntegration:
         return []
 
 
-class YelpFusionIntegration:
+class YellowPagesIntegration:
     """
-    Yelp Fusion API integration via RapidAPI for local business discovery.
-    Great for B2B lead generation targeting local businesses.
+    Yellow Pages web scraping for local business discovery.
+    FREE - No API key required! Great for B2B local lead generation.
     """
     
-    RAPIDAPI_HOST = "yelp-business-search.p.rapidapi.com"
-    BASE_URL = "https://yelp-business-search.p.rapidapi.com/search"
-    
+    BASE_URL = "https://www.yellowpages.com"
     _instance = None
     
-    def __new__(cls, api_key: Optional[str] = None):
+    def __new__(cls):
         """Singleton pattern for connection reuse."""
         if cls._instance is None:
             cls._instance = super().__new__(cls)
         return cls._instance
     
-    def __init__(self, api_key: Optional[str] = None):
+    def __init__(self):
         if hasattr(self, 'initialized'):
             return
-        self.api_key = api_key or os.getenv("RAPIDAPI_KEY")
         self.session = get_http_session()
-        self.enabled = bool(self.api_key and self.api_key.strip())
+        self.enabled = True  # Always enabled - no API key needed!
         self.initialized = True
-        
-        if self.enabled:
-            print(f"✅ Yelp Fusion enabled via RapidAPI")
-        else:
-            print(f"⚠️  Yelp Fusion disabled - RAPIDAPI_KEY not configured")
+        print(f"✅ Yellow Pages enabled (FREE - no API key needed)")
     
     def search_businesses(
         self,
         term: str = "software companies",
         location: str = "San Francisco, CA",
-        categories: Optional[str] = None,
-        radius: int = 40000,  # in meters (max 40km)
-        limit: int = 20,
-        sort_by: str = "best_match"  # best_match, rating, review_count, distance
+        limit: int = 30
     ) -> List[Dict[str, Any]]:
         """
-        Search for businesses on Yelp.
+        Search Yellow Pages for local businesses (FREE).
         
         Args:
-            term: Search term (e.g., "software companies", "marketing agencies")
-            location: Location string (e.g., "San Francisco, CA", "New York")
-            categories: Yelp category filter (e.g., "it,software,professional")
-            radius: Search radius in meters (max 40000)
-            limit: Number of results (max 50)
-            sort_by: Sort order (best_match, rating, review_count, distance)
+            term: Search term (e.g., "software companies", "plumber", "dentist")
+            location: Location string (e.g., "San Francisco, CA", "New York, NY")
+            limit: Number of results to return
         
         Returns:
             List of leads extracted from business listings
         """
-        if not self.enabled:
-            print("Yelp Fusion not configured. Set RAPIDAPI_KEY in .env")
-            return []
+        from urllib.parse import quote_plus
+        from bs4 import BeautifulSoup
         
-        headers = {
-            "X-RapidAPI-Key": self.api_key,
-            "X-RapidAPI-Host": self.RAPIDAPI_HOST
-        }
+        leads = []
+        encoded_term = quote_plus(term)
+        encoded_location = quote_plus(location)
         
-        params = {
-            "term": term,
-            "location": location,
-            "radius": str(min(radius, 40000)),
-            "limit": str(min(limit, 50)),
-            "sort_by": sort_by
-        }
-        
-        if categories:
-            params["categories"] = categories
+        # Yellow Pages search URL format
+        search_url = f"{self.BASE_URL}/search?search_terms={encoded_term}&geo_location_terms={encoded_location}"
         
         try:
-            response = self.session.get(
-                self.BASE_URL,
-                headers=headers,
-                params=params,
-                timeout=15
-            )
+            headers = {
+                'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
+                'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+                'Accept-Language': 'en-US,en;q=0.5',
+                'Referer': 'https://www.yellowpages.com/',
+                'DNT': '1'
+            }
+            
+            response = self.session.get(search_url, headers=headers, timeout=15, allow_redirects=True)
+            
+            # Handle 403 gracefully
+            if response.status_code == 403:
+                print(f"⚠️  Yellow Pages blocked request (403) - site may be blocking scrapers")
+                return []
+            
             response.raise_for_status()
-            data = response.json()
             
-            businesses = data.get("businesses", [])
-            leads = self._transform_to_leads(businesses, term, location)
+            soup = BeautifulSoup(response.content, 'html.parser')
             
-            print(f"Yelp Fusion found {len(leads)} businesses for: {term} in {location}")
+            # Find all business listings
+            listings = soup.find_all('div', class_='result', limit=limit)
+            
+            for listing in listings:
+                try:
+                    # Extract business name
+                    name_elem = listing.find('a', class_='business-name')
+                    name = name_elem.get_text(strip=True) if name_elem else "Unknown Business"
+                    
+                    # Extract phone
+                    phone_elem = listing.find('div', class_='phones')
+                    phone = phone_elem.get_text(strip=True) if phone_elem else "N/A"
+                    
+                    # Extract address
+                    address_elem = listing.find('div', class_='street-address')
+                    address = address_elem.get_text(strip=True) if address_elem else ""
+                    
+                    # Extract city, state, zip
+                    locality_elem = listing.find('div', class_='locality')
+                    locality = locality_elem.get_text(strip=True) if locality_elem else ""
+                    
+                    # Extract categories
+                    categories_elem = listing.find('div', class_='categories')
+                    categories = categories_elem.get_text(strip=True) if categories_elem else ""
+                    
+                    # Generate email placeholder
+                    slug = "".join(ch for ch in name.lower() if ch.isalnum()) or "business"
+                    placeholder_email = f"info@{slug[:30]}.com"
+                    
+                    lead = {
+                        "name": name,
+                        "email": placeholder_email,
+                        "phone": phone,
+                        "source": "yellow_pages",
+                        "source_id": None,
+                        "company_size": None,
+                        "extra_data": {
+                            "company": name,
+                            "address": address,
+                            "locality": locality,
+                            "categories": categories,
+                            "search_term": term,
+                            "search_location": location,
+                        }
+                    }
+                    
+                    leads.append(lead)
+                    
+                except Exception as e:
+                    print(f"Error parsing listing: {e}")
+                    continue
+            
+            print(f"Yellow Pages found {len(leads)} businesses for: {term} in {location}")
             return leads
             
         except requests.RequestException as e:
-            print(f"Yelp Fusion API error: {e}")
+            print(f"Yellow Pages scraping error: {e}")
             return []
+        except Exception as e:
+            print(f"Yellow Pages parsing error: {e}")
+            return []
+
+
+class GitHubIntegration:
+    """
+    GitHub search integration for finding developers and companies (FREE).
+    No API key needed for basic search! Great for B2B tech lead generation.
+    """
     
-    def _transform_to_leads(
-        self, 
-        businesses: List[Dict], 
-        search_term: str,
-        search_location: str
-    ) -> List[Dict[str, Any]]:
-        """Transform Yelp business data to lead format."""
+    BASE_URL = "https://api.github.com"
+    _instance = None
+    
+    def __new__(cls):
+        """Singleton pattern for connection reuse."""
+        if cls._instance is None:
+            cls._instance = super().__new__(cls)
+        return cls._instance
+    
+    def __init__(self):
+        if hasattr(self, 'initialized'):
+            return
+        self.session = get_http_session()
+        self.enabled = True  # Always enabled - no API key needed!
+        self.initialized = True
+        print(f"✅ GitHub search enabled (FREE - no API key needed)")
+    
+    def search_users(self, query: str = "python developer", location: str = None, limit: int = 30) -> List[Dict[str, Any]]:
+        """
+        Search GitHub for users/developers (FREE).
+        
+        Args:
+            query: Search query (e.g., "python developer", "javascript", "react")
+            location: Location filter (e.g., "San Francisco", "New York")
+            limit: Number of results
+        
+        Returns:
+            List of developer leads
+        """
+        leads = []
+        search_query = query
+        if location:
+            search_query += f" location:{location}"
+        
+        try:
+            url = f"{self.BASE_URL}/search/users"
+            params = {
+                "q": search_query,
+                "per_page": min(limit, 100),
+                "sort": "followers"
+            }
+            headers = {"Accept": "application/vnd.github.v3+json"}
+            
+            response = self.session.get(url, params=params, headers=headers, timeout=15)
+            response.raise_for_status()
+            data = response.json()
+            
+            for user in data.get("items", [])[:limit]:
+                # Get user details
+                user_url = user.get("url")
+                user_response = self.session.get(user_url, headers=headers, timeout=10)
+                user_data = user_response.json() if user_response.status_code == 200 else {}
+                
+                name = user_data.get("name") or user.get("login", "Unknown")
+                email = user_data.get("email", "")
+                company = user_data.get("company", "")
+                bio = user_data.get("bio", "")
+                
+                # Generate email placeholder if not available
+                if not email:
+                    slug = user.get("login", "user").lower()
+                    email = f"{slug}@github.dev"
+                
+                lead = {
+                    "name": name,
+                    "email": email,
+                    "phone": "N/A",
+                    "source": "github",
+                    "source_id": user.get("id"),
+                    "company_size": None,
+                    "extra_data": {
+                        "company": company,
+                        "github_url": user.get("html_url"),
+                        "username": user.get("login"),
+                        "bio": bio,
+                        "location": user_data.get("location"),
+                        "followers": user.get("followers", 0),
+                        "public_repos": user_data.get("public_repos", 0),
+                        "blog": user_data.get("blog"),
+                        "twitter": user_data.get("twitter_username"),
+                        "hireable": user_data.get("hireable"),
+                    }
+                }
+                leads.append(lead)
+            
+            print(f"GitHub found {len(leads)} developers for: {query}")
+            return leads
+            
+        except Exception as e:
+            print(f"GitHub search error: {e}")
+            return []
+
+
+class HackerNewsIntegration:
+    """
+    Hacker News Who's Hiring thread scraper (FREE).
+    Monthly hiring posts with thousands of tech job opportunities.
+    """
+    
+    BASE_URL = "https://hacker-news.firebaseio.com/v0"
+    _instance = None
+    
+    def __new__(cls):
+        if cls._instance is None:
+            cls._instance = super().__new__(cls)
+        return cls._instance
+    
+    def __init__(self):
+        if hasattr(self, 'initialized'):
+            return
+        self.session = get_http_session()
+        self.enabled = True
+        self.initialized = True
+        print(f"✅ Hacker News Who's Hiring enabled (FREE)")
+    
+    def search_who_is_hiring(self, keywords: str = "python", limit: int = 50) -> List[Dict[str, Any]]:
+        """
+        Search latest Hacker News Who's Hiring thread (FREE).
+        
+        Args:
+            keywords: Keywords to filter jobs (e.g., "python", "remote", "senior")
+            limit: Number of results
+        
+        Returns:
+            List of job/company leads
+        """
+        from bs4 import BeautifulSoup
+        import re
+        
         leads = []
         
-        for biz in businesses:
-            # Extract address
-            location_data = biz.get("location", {})
-            address_parts = location_data.get("display_address", [])
-            full_address = ", ".join(address_parts) if address_parts else ""
-            
-            # Extract categories
-            categories = biz.get("categories", [])
-            category_names = [cat.get("title", "") for cat in categories]
-            
-            # Generate email placeholder from business name
-            biz_name = biz.get("name", "Unknown Business")
-            slug = "".join(ch for ch in biz_name.lower() if ch.isalnum()) or "business"
-            placeholder_email = f"contact@{slug[:30]}.yelp"
-            
-            lead = {
-                "name": biz_name,
-                "email": placeholder_email,
-                "phone": biz.get("phone", "N/A") or "N/A",
-                "source": "yelp_fusion",
-                "source_id": biz.get("id"),
-                "company_size": None,
-                "extra_data": {
-                    "company": biz_name,
-                    "yelp_url": biz.get("url"),
-                    "image_url": biz.get("image_url"),
-                    "rating": biz.get("rating"),
-                    "review_count": biz.get("review_count"),
-                    "price": biz.get("price"),
-                    "categories": category_names,
-                    "address": full_address,
-                    "city": location_data.get("city"),
-                    "state": location_data.get("state"),
-                    "zip_code": location_data.get("zip_code"),
-                    "country": location_data.get("country"),
-                    "coordinates": biz.get("coordinates"),
-                    "is_closed": biz.get("is_closed", False),
-                    "search_term": search_term,
-                    "search_location": search_location,
-                }
+        try:
+            # Search for latest "Who is hiring?" post
+            algolia_url = "https://hn.algolia.com/api/v1/search"
+            params = {
+                "query": "Who is hiring?",
+                "tags": "story",
+                "hitsPerPage": 1
             }
             
-            leads.append(lead)
+            response = self.session.get(algolia_url, params=params, timeout=15)
+            data = response.json()
+            
+            if not data.get("hits"):
+                return []
+            
+            story_id = data["hits"][0]["objectID"]
+            
+            # Get comments from the hiring thread
+            item_url = f"{self.BASE_URL}/item/{story_id}.json"
+            item_response = self.session.get(item_url, timeout=15)
+            item_data = item_response.json()
+            
+            comment_ids = item_data.get("kids", [])[:limit * 2]  # Get more to filter
+            
+            keywords_lower = keywords.lower().split()
+            
+            for comment_id in comment_ids[:limit]:
+                try:
+                    comment_url = f"{self.BASE_URL}/item/{comment_id}.json"
+                    comment_response = self.session.get(comment_url, timeout=10)
+                    comment_data = comment_response.json()
+                    
+                    if not comment_data:
+                        continue
+                    
+                    text = comment_data.get("text", "")
+                    soup = BeautifulSoup(text, 'html.parser')
+                    clean_text = soup.get_text()
+                    
+                    # Filter by keywords
+                    if keywords and not any(kw in clean_text.lower() for kw in keywords_lower):
+                        continue
+                    
+                    # Extract company name (usually in first line)
+                    lines = clean_text.split('\n')
+                    company = lines[0][:100] if lines else "Unknown Company"
+                    
+                    # Try to extract email
+                    email_match = re.search(r'[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}', clean_text)
+                    email = email_match.group(0) if email_match else f"jobs@{company.lower().replace(' ', '')[:20]}.com"
+                    
+                    # Try to extract location
+                    location_match = re.search(r'(Remote|REMOTE|SF|San Francisco|NYC|New York|London|Berlin|Austin)', clean_text)
+                    location = location_match.group(0) if location_match else ""
+                    
+                    lead = {
+                        "name": company,
+                        "email": email,
+                        "phone": "N/A",
+                        "source": "hackernews",
+                        "source_id": str(comment_id),
+                        "company_size": None,
+                        "extra_data": {
+                            "company": company,
+                            "description": clean_text[:500],
+                            "location": location,
+                            "hn_url": f"https://news.ycombinator.com/item?id={comment_id}",
+                            "posted_by": comment_data.get("by"),
+                        }
+                    }
+                    leads.append(lead)
+                    
+                    if len(leads) >= limit:
+                        break
+                        
+                except Exception as e:
+                    continue
+            
+            print(f"Hacker News found {len(leads)} hiring posts for: {keywords}")
+            return leads
+            
+        except Exception as e:
+            print(f"Hacker News search error: {e}")
+            return []
+
+
+class ProductHuntIntegration:
+    """
+    Product Hunt scraper for finding new startups and makers (FREE).
+    Great for B2B SaaS lead generation.
+    """
+    
+    BASE_URL = "https://www.producthunt.com"
+    _instance = None
+    
+    def __new__(cls):
+        if cls._instance is None:
+            cls._instance = super().__new__(cls)
+        return cls._instance
+    
+    def __init__(self):
+        if hasattr(self, 'initialized'):
+            return
+        self.session = get_http_session()
+        self.enabled = True
+        self.initialized = True
+        print(f"✅ Product Hunt enabled (FREE)")
+    
+    def search_products(self, category: str = "developer-tools", limit: int = 30) -> List[Dict[str, Any]]:
+        """
+        Search Product Hunt for new products/startups (FREE).
         
-        return leads
+        Args:
+            category: Category slug (developer-tools, marketing, design, etc.)
+            limit: Number of results
+        
+        Returns:
+            List of startup/maker leads
+        """
+        from bs4 import BeautifulSoup
+        
+        leads = []
+        
+        try:
+            # Use RSS feed (free and easy)
+            feed_url = f"{self.BASE_URL}/feed"
+            if category:
+                feed_url = f"{self.BASE_URL}/topics/{category}/feed"
+            
+            headers = {
+                'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
+                'Accept': 'application/rss+xml,application/xml;q=0.9,*/*;q=0.8',
+                'Accept-Language': 'en-US,en;q=0.5',
+                'Referer': 'https://www.producthunt.com/',
+                'DNT': '1'
+            }
+            
+            response = self.session.get(feed_url, headers=headers, timeout=15, allow_redirects=True)
+            
+            # Handle 403 gracefully
+            if response.status_code == 403:
+                print(f"⚠️  Product Hunt blocked request (403) - site may require authentication")
+                return []
+            
+            response.raise_for_status()
+            
+            import feedparser
+            feed = feedparser.parse(response.content)
+            
+            for entry in feed.entries[:limit]:
+                title = entry.get('title', 'Unknown Product')
+                description = entry.get('summary', '')
+                link = entry.get('link', '')
+                
+                # Extract maker/company from description
+                soup = BeautifulSoup(description, 'html.parser')
+                clean_desc = soup.get_text()
+                
+                # Generate placeholder email
+                slug = "".join(ch for ch in title.lower() if ch.isalnum())[:20]
+                email = f"hello@{slug}.com"
+                
+                lead = {
+                    "name": title,
+                    "email": email,
+                    "phone": "N/A",
+                    "source": "producthunt",
+                    "source_id": link.split('/')[-1] if link else None,
+                    "company_size": None,
+                    "extra_data": {
+                        "company": title,
+                        "description": clean_desc[:500],
+                        "product_url": link,
+                        "category": category,
+                        "published": entry.get('published', ''),
+                    }
+                }
+                leads.append(lead)
+            
+            print(f"Product Hunt found {len(leads)} products in: {category}")
+            return leads
+            
+        except Exception as e:
+            print(f"Product Hunt search error: {e}")
+            return []
+
+
+class RedditIntegration:
+    """
+    Reddit search integration for finding users, discussions, and opportunities (FREE).
+    Great for niche community targeting and B2B prospecting.
+    """
+    
+    BASE_URL = "https://www.reddit.com"
+    _instance = None
+    
+    def __new__(cls):
+        if cls._instance is None:
+            cls._instance = super().__new__(cls)
+        return cls._instance
+    
+    def __init__(self):
+        if hasattr(self, 'initialized'):
+            return
+        self.session = get_http_session()
+        self.enabled = True
+        self.initialized = True
+        print(f"✅ Reddit search enabled (FREE)")
+    
+    def search_posts(self, query: str = "hiring", subreddit: str = None, limit: int = 50) -> List[Dict[str, Any]]:
+        """
+        Search Reddit for posts and extract leads (FREE).
+        
+        Args:
+            query: Search keywords (e.g., "hiring", "freelance", "looking for")
+            subreddit: Specific subreddit to search (e.g., "forhire", "startups")
+            limit: Number of results
+        
+        Returns:
+            List of leads from Reddit posts
+        """
+        from bs4 import BeautifulSoup
+        import re
+        
+        leads = []
+        
+        try:
+            # Use JSON API (no auth needed for public data)
+            if subreddit:
+                search_url = f"{self.BASE_URL}/r/{subreddit}/search.json"
+            else:
+                search_url = f"{self.BASE_URL}/search.json"
+            
+            params = {
+                "q": query,
+                "limit": limit,
+                "sort": "new",
+                "restrict_sr": "on" if subreddit else "off"
+            }
+            
+            headers = {"User-Agent": "LeadGenBot/1.0"}
+            response = self.session.get(search_url, params=params, headers=headers, timeout=15)
+            response.raise_for_status()
+            data = response.json()
+            
+            for post in data.get("data", {}).get("children", [])[:limit]:
+                post_data = post.get("data", {})
+                
+                title = post_data.get("title", "")
+                selftext = post_data.get("selftext", "")
+                author = post_data.get("author", "")
+                subreddit_name = post_data.get("subreddit", "")
+                permalink = post_data.get("permalink", "")
+                
+                # Extract email if present
+                email_match = re.search(r'[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}', selftext)
+                email = email_match.group(0) if email_match else f"{author}@reddit.com"
+                
+                # Extract company/name from title
+                name = title[:100] if title else f"u/{author}"
+                
+                lead = {
+                    "name": name,
+                    "email": email,
+                    "phone": "N/A",
+                    "source": "reddit",
+                    "source_id": post_data.get("id"),
+                    "company_size": None,
+                    "extra_data": {
+                        "company": name,
+                        "author": author,
+                        "subreddit": subreddit_name,
+                        "title": title,
+                        "description": selftext[:500],
+                        "reddit_url": f"https://reddit.com{permalink}",
+                        "upvotes": post_data.get("ups", 0),
+                        "comments": post_data.get("num_comments", 0),
+                    }
+                }
+                leads.append(lead)
+            
+            print(f"Reddit found {len(leads)} posts for: {query}")
+            return leads
+            
+        except Exception as e:
+            print(f"Reddit search error: {e}")
+            return []
+
+
+class DevToIntegration:
+    """
+    Dev.to (developer community) integration for finding tech writers and developers (FREE).
+    Public API with no authentication required.
+    """
+    
+    BASE_URL = "https://dev.to/api"
+    _instance = None
+    
+    def __new__(cls):
+        if cls._instance is None:
+            cls._instance = super().__new__(cls)
+        return cls._instance
+    
+    def __init__(self):
+        if hasattr(self, 'initialized'):
+            return
+        self.session = get_http_session()
+        self.enabled = True
+        self.initialized = True
+        print(f"✅ Dev.to enabled (FREE)")
+    
+    def search_articles(self, tag: str = "python", limit: int = 30) -> List[Dict[str, Any]]:
+        """
+        Search Dev.to articles and extract author leads (FREE).
+        
+        Args:
+            tag: Topic tag (python, javascript, react, devops, etc.)
+            limit: Number of results
+        
+        Returns:
+            List of developer/writer leads
+        """
+        leads = []
+        
+        try:
+            url = f"{self.BASE_URL}/articles"
+            params = {
+                "tag": tag,
+                "per_page": min(limit, 100),
+                "top": 7  # Top posts from last week
+            }
+            
+            response = self.session.get(url, params=params, timeout=15)
+            response.raise_for_status()
+            articles = response.json()
+            
+            # Track unique authors
+            seen_authors = set()
+            
+            for article in articles[:limit]:
+                user_data = article.get("user", {})
+                username = user_data.get("username", "")
+                
+                # Skip duplicates
+                if username in seen_authors:
+                    continue
+                seen_authors.add(username)
+                
+                name = user_data.get("name") or username
+                profile_url = f"https://dev.to/{username}"
+                
+                # Generate email placeholder
+                email = f"{username}@dev.to"
+                
+                lead = {
+                    "name": name,
+                    "email": email,
+                    "phone": "N/A",
+                    "source": "devto",
+                    "source_id": user_data.get("user_id"),
+                    "company_size": None,
+                    "extra_data": {
+                        "company": name,
+                        "username": username,
+                        "profile_url": profile_url,
+                        "profile_image": user_data.get("profile_image"),
+                        "twitter": user_data.get("twitter_username"),
+                        "github": user_data.get("github_username"),
+                        "website": user_data.get("website_url"),
+                        "article_title": article.get("title"),
+                        "article_url": article.get("url"),
+                        "tags": article.get("tag_list", []),
+                    }
+                }
+                leads.append(lead)
+            
+            print(f"Dev.to found {len(leads)} developers for tag: {tag}")
+            return leads
+            
+        except Exception as e:
+            print(f"Dev.to search error: {e}")
+            return []
+
+
+class DribbbleIntegration:
+    """
+    Dribbble integration for finding designers and creative professionals (FREE).
+    Uses public RSS feeds - no API key required.
+    """
+    
+    BASE_URL = "https://dribbble.com"
+    _instance = None
+    
+    def __new__(cls):
+        if cls._instance is None:
+            cls._instance = super().__new__(cls)
+        return cls._instance
+    
+    def __init__(self):
+        if hasattr(self, 'initialized'):
+            return
+        self.session = get_http_session()
+        self.enabled = True
+        self.initialized = True
+        print(f"✅ Dribbble enabled (FREE)")
+    
+    def search_designers(self, tag: str = "ui-design", limit: int = 30) -> List[Dict[str, Any]]:
+        """
+        Search Dribbble for designers via RSS feed (FREE).
+        
+        Args:
+            tag: Design tag (ui-design, logo, branding, illustration, etc.)
+            limit: Number of results
+        
+        Returns:
+            List of designer leads
+        """
+        leads = []
+        
+        try:
+            # Use RSS feed (public, no auth)
+            feed_url = f"{self.BASE_URL}/tags/{tag}.rss"
+            
+            response = self.session.get(feed_url, timeout=15)
+            response.raise_for_status()
+            
+            import feedparser
+            feed = feedparser.parse(response.content)
+            
+            seen_authors = set()
+            
+            for entry in feed.entries[:limit]:
+                author = entry.get('author', 'Unknown Designer')
+                
+                # Skip duplicates
+                if author in seen_authors:
+                    continue
+                seen_authors.add(author)
+                
+                title = entry.get('title', '')
+                link = entry.get('link', '')
+                
+                # Extract username from link
+                import re
+                username_match = re.search(r'dribbble\.com/([^/]+)/', link)
+                username = username_match.group(1) if username_match else author.lower().replace(' ', '')
+                
+                profile_url = f"{self.BASE_URL}/{username}"
+                email = f"{username}@dribbble.design"
+                
+                lead = {
+                    "name": author,
+                    "email": email,
+                    "phone": "N/A",
+                    "source": "dribbble",
+                    "source_id": username,
+                    "company_size": None,
+                    "extra_data": {
+                        "company": author,
+                        "username": username,
+                        "profile_url": profile_url,
+                        "shot_title": title,
+                        "shot_url": link,
+                        "tag": tag,
+                    }
+                }
+                leads.append(lead)
+            
+            print(f"Dribbble found {len(leads)} designers for tag: {tag}")
+            return leads
+            
+        except Exception as e:
+            print(f"Dribbble search error: {e}")
+            return []
 
 
 class GoogleSearchIntegration:
@@ -1148,18 +1965,97 @@ def fetch_google_search_leads(query: str = "software companies", num_results: in
     return []
 
 
-def fetch_yelp_leads(
+def fetch_yellow_pages_leads(
     term: str = "software companies",
     location: str = "San Francisco, CA",
-    limit: int = 20
+    limit: int = 30
 ) -> List[Dict[str, Any]]:
-    """Fetch leads using Yelp Fusion API via RapidAPI."""
+    """Fetch leads from Yellow Pages (FREE - no API key needed)."""
     try:
-        yelp = YelpFusionIntegration()
-        if yelp.enabled:
-            return yelp.search_businesses(term=term, location=location, limit=limit)
+        yp = YellowPagesIntegration()
+        return yp.search_businesses(term=term, location=location, limit=limit)
     except Exception as e:
-        print(f"Yelp Fusion error: {e}")
+        print(f"Yellow Pages error: {e}")
+    return []
+
+
+def fetch_github_leads(
+    query: str = "python developer",
+    location: str = None,
+    limit: int = 30
+) -> List[Dict[str, Any]]:
+    """Fetch developer leads from GitHub (FREE)."""
+    try:
+        gh = GitHubIntegration()
+        return gh.search_users(query=query, location=location, limit=limit)
+    except Exception as e:
+        print(f"GitHub error: {e}")
+    return []
+
+
+def fetch_hackernews_leads(
+    keywords: str = "python",
+    limit: int = 50
+) -> List[Dict[str, Any]]:
+    """Fetch hiring leads from Hacker News (FREE)."""
+    try:
+        hn = HackerNewsIntegration()
+        return hn.search_who_is_hiring(keywords=keywords, limit=limit)
+    except Exception as e:
+        print(f"Hacker News error: {e}")
+    return []
+
+
+def fetch_producthunt_leads(
+    category: str = "developer-tools",
+    limit: int = 30
+) -> List[Dict[str, Any]]:
+    """Fetch startup leads from Product Hunt (FREE)."""
+    try:
+        ph = ProductHuntIntegration()
+        return ph.search_products(category=category, limit=limit)
+    except Exception as e:
+        print(f"Product Hunt error: {e}")
+    return []
+
+
+def fetch_reddit_leads(
+    query: str = "hiring",
+    subreddit: str = None,
+    limit: int = 50
+) -> List[Dict[str, Any]]:
+    """Fetch leads from Reddit (FREE)."""
+    try:
+        reddit = RedditIntegration()
+        return reddit.search_posts(query=query, subreddit=subreddit, limit=limit)
+    except Exception as e:
+        print(f"Reddit error: {e}")
+    return []
+
+
+def fetch_devto_leads(
+    tag: str = "python",
+    limit: int = 30
+) -> List[Dict[str, Any]]:
+    """Fetch developer leads from Dev.to (FREE)."""
+    try:
+        devto = DevToIntegration()
+        return devto.search_articles(tag=tag, limit=limit)
+    except Exception as e:
+        print(f"Dev.to error: {e}")
+    return []
+
+
+def fetch_dribbble_leads(
+    tag: str = "ui-design",
+    limit: int = 30
+) -> List[Dict[str, Any]]:
+    """Fetch designer leads from Dribbble (FREE)."""
+    try:
+        dribbble = DribbbleIntegration()
+        return dribbble.search_designers(tag=tag, limit=limit)
+    except Exception as e:
+        print(f"Dribbble error: {e}")
     return []
 
 
@@ -1207,6 +2103,15 @@ def get_available_platforms() -> Dict[str, Dict[str, Any]]:
             "configured": bool(os.getenv("PROXYCURL_API_KEY")),
             "requires_api_key": True,
             "features": ["live_search", "csv_import", "contact_enrichment"]
+        },
+        "google_maps": {
+            "name": "Google Maps",
+            "type": "api",
+            "category": "Local Business",
+            "tier": "premium",
+            "configured": bool(os.getenv("GOOGLE_MAPS_API_KEY") or os.getenv("GOOGLE_API_KEY")),
+            "requires_api_key": True,
+            "features": ["business_search", "location_based", "contact_info", "ratings"]
         },
         "upwork": {
             "name": "Upwork",
@@ -1298,14 +2203,68 @@ def get_available_platforms() -> Dict[str, Dict[str, Any]]:
             "requires_api_key": True,
             "features": ["website_search", "company_discovery", "contact_extraction"]
         },
-        "yelp_fusion": {
-            "name": "Yelp Fusion (RapidAPI)",
-            "type": "api",
+        "yellow_pages": {
+            "name": "Yellow Pages",
+            "type": "scraping",
             "category": "Local Business",
-            "tier": "premium",
-            "configured": bool(os.getenv("RAPIDAPI_KEY")),
-            "requires_api_key": True,
-            "features": ["business_search", "location_based", "ratings", "contact_info"]
+            "tier": "free",
+            "configured": True,
+            "requires_api_key": False,
+            "features": ["business_search", "location_based", "contact_info", "categories"]
+        },
+        "github": {
+            "name": "GitHub",
+            "type": "api",
+            "category": "Developer Search",
+            "tier": "free",
+            "configured": True,  # FREE - no API key needed!
+            "requires_api_key": False,
+            "features": ["developer_search", "company_search", "location_based", "skill_filtering"]
+        },
+        "hackernews": {
+            "name": "Hacker News (Who's Hiring)",
+            "type": "scraping",
+            "category": "Tech Jobs",
+            "tier": "free",
+            "configured": True,
+            "requires_api_key": False,
+            "features": ["job_search", "company_discovery", "tech_hiring"]
+        },
+        "producthunt": {
+            "name": "Product Hunt",
+            "type": "rss",
+            "category": "Startup Discovery",
+            "tier": "free",
+            "configured": True,
+            "requires_api_key": False,
+            "features": ["startup_discovery", "product_launches", "maker_leads"]
+        },
+        "reddit": {
+            "name": "Reddit",
+            "type": "api",
+            "category": "Community Search",
+            "tier": "free",
+            "configured": True,
+            "requires_api_key": False,
+            "features": ["community_search", "discussion_leads", "niche_targeting", "hiring_posts"]
+        },
+        "devto": {
+            "name": "Dev.to",
+            "type": "api",
+            "category": "Developer Community",
+            "tier": "free",
+            "configured": True,
+            "requires_api_key": False,
+            "features": ["developer_search", "tech_writers", "content_creators"]
+        },
+        "dribbble": {
+            "name": "Dribbble",
+            "type": "rss",
+            "category": "Designer Community",
+            "tier": "free",
+            "configured": True,
+            "requires_api_key": False,
+            "features": ["designer_search", "creative_professionals", "portfolio_discovery"]
         }
     }
     
@@ -1350,6 +2309,12 @@ def search_all_platforms(
         except Exception as e:
             print(f"Failed to initialize LinkedIn: {e}")
     
+    if "google_maps" in platforms and available.get("google_maps", {}).get("configured"):
+        try:
+            integrations["google_maps"] = GoogleMapsIntegration()
+        except Exception as e:
+            print(f"Failed to initialize Google Maps: {e}")
+    
     def search_platform(platform: str) -> tuple:
         """Search a single platform (thread-safe)."""
         try:
@@ -1360,6 +2325,26 @@ def search_all_platforms(
                 linkedin = integrations.get("linkedin")
                 if linkedin and linkedin.enabled:
                     leads = linkedin.search_people(query=query, limit=max_results_per_platform)
+                else:
+                    leads = []
+            
+            elif platform == "google_maps":
+                google_maps = integrations.get("google_maps")
+                if google_maps and google_maps.enabled:
+                    # Extract location if present in query (e.g., "restaurants in New York")
+                    location = None
+                    if " in " in query.lower():
+                        parts = query.lower().split(" in ", 1)
+                        query_term = parts[0].strip()
+                        location = parts[1].strip()
+                    else:
+                        query_term = query
+                    
+                    leads = google_maps.search_places(
+                        query=query_term, 
+                        location=location,
+                        limit=max_results_per_platform
+                    )
                 else:
                     leads = []
             
@@ -1378,9 +2363,36 @@ def search_all_platforms(
             elif platform == "google_search":
                 leads = fetch_google_search_leads(query=query, num_results=min(max_results_per_platform, 10))
             
-            elif platform == "yelp_fusion":
-                # For Yelp, use query as search term, default location
-                leads = fetch_yelp_leads(term=query, location="United States", limit=min(max_results_per_platform, 50))
+            elif platform == "yellow_pages":
+                # For Yellow Pages, use query as search term, default location
+                leads = fetch_yellow_pages_leads(term=query, location="United States", limit=min(max_results_per_platform, 30))
+            
+            elif platform == "github":
+                # GitHub developer search
+                leads = fetch_github_leads(query=query, location=None, limit=min(max_results_per_platform, 30))
+            
+            elif platform == "hackernews":
+                # Hacker News Who's Hiring
+                leads = fetch_hackernews_leads(keywords=query, limit=min(max_results_per_platform, 50))
+            
+            elif platform == "producthunt":
+                # Product Hunt - extract category from query if possible
+                leads = fetch_producthunt_leads(category="developer-tools", limit=min(max_results_per_platform, 30))
+            
+            elif platform == "reddit":
+                # Reddit search - can target specific subreddits
+                subreddit = "forhire" if "hiring" in query.lower() else None
+                leads = fetch_reddit_leads(query=query, subreddit=subreddit, limit=min(max_results_per_platform, 50))
+            
+            elif platform == "devto":
+                # Dev.to - extract tag from query (default to python)
+                tag = query.lower().split()[0] if query else "python"
+                leads = fetch_devto_leads(tag=tag, limit=min(max_results_per_platform, 30))
+            
+            elif platform == "dribbble":
+                # Dribbble - extract design tag from query
+                tag = "ui-design" if "ui" in query.lower() else "design"
+                leads = fetch_dribbble_leads(tag=tag, limit=min(max_results_per_platform, 30))
             
             else:
                 leads = []

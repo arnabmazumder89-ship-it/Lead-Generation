@@ -39,6 +39,8 @@ class Settings(BaseSettings):
     OPENAI_API_TYPE: Optional[str] = None
     OPENAI_API_VERSION: Optional[str] = None
     OPENAI_API_KEY: Optional[str] = None
+    OPENAI_BASE_URL: Optional[str] = None  # For OpenRouter, DeepSeek, or custom endpoints
+    OPENAI_MODEL_NAME: Optional[str] = None  # Model name to use (e.g., deepseek/deepseek-chat)
     DEPLOYMENT_NAME: Optional[str] = None
     GPT4O_DEPLOYMENT_NAME: Optional[str] = None
     GPT41_DEPLOYMENT_NAME: Optional[str] = None

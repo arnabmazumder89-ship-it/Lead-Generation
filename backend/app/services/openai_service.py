@@ -20,8 +20,16 @@ class OpenAIService:
     
     def __init__(self):
         if settings.OPENAI_API_KEY:
-            self.client = OpenAI(api_key=settings.OPENAI_API_KEY)
-            self.model_name = "gpt-4o"  # Using GPT-4 Omni (latest model)
+            # Support custom base URL for OpenRouter, DeepSeek, or other OpenAI-compatible APIs
+            client_kwargs = {"api_key": settings.OPENAI_API_KEY}
+            if settings.OPENAI_BASE_URL:
+                client_kwargs["base_url"] = settings.OPENAI_BASE_URL
+                print(f"✅ Using custom OpenAI base URL: {settings.OPENAI_BASE_URL}")
+            
+            self.client = OpenAI(**client_kwargs)
+            # Use custom model name if specified, otherwise default to gpt-4o
+            self.model_name = settings.OPENAI_MODEL_NAME or "gpt-4o"
+            print(f"✅ OpenAI service enabled with model: {self.model_name}")
             self.enabled = True
         else:
             self.enabled = False

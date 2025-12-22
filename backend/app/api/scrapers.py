@@ -215,22 +215,37 @@ async def run_scraper(
         # Auto-import leads if enabled
         imported_count = 0
         if scraper.auto_import and results:
-            lead_service = LeadService()
+            import uuid
+            batch_id = str(uuid.uuid4())
             
             for result in results:
                 try:
-                    # Map scraped data to lead fields
+                    # Map scraped data to lead fields (matching LeadCreate schema)
+                    email = result.get('email')
+                    if not email or '@' not in email:
+                        # Generate placeholder email if none found
+                        email = f"contact@{scraper.name.lower().replace(' ', '')}.com"
+                    
                     lead_data = LeadCreate(
                         name=result.get('name', 'Unknown'),
-                        email=result.get('email', ''),
-                        company=result.get('company', ''),
-                        phone=result.get('phone'),
-                        status="new",
-                        source=scraper.lead_source,
-                        notes=f"Imported from scraper: {scraper.name}"
+                        email=email,
+                        phone=result.get('phone', 'N/A'),
+                        source=scraper.lead_source or 'web_scraper',
+                        source_id=scraper.target_url,
+                        import_batch_id=batch_id,
+                        company_size=None,
+                        extra_data={
+                            "company_name": result.get('company', ''),
+                            "scraper_id": scraper.id,
+                            "scraper_name": scraper.name,
+                            "scraped_at": str(datetime.utcnow()),
+                            "target_url": scraper.target_url,
+                            "notes": f"Imported from scraper: {scraper.name}",
+                            "raw_data": result  # Store all scraped data
+                        }
                     )
                     
-                    lead_service.create_lead(db, lead_data, tenant_id)
+                    LeadService.create_lead(db, lead_data, tenant_id)
                     imported_count += 1
                 except Exception as e:
                     print(f"Error importing lead: {e}")

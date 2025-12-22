@@ -1,10 +1,18 @@
 from pydantic import BaseModel
-from typing import Optional, Dict, Any
+from typing import Optional, Dict, Any, List
 
 
 class LeadAnalysisRequest(BaseModel):
     """Request schema for AI lead analysis."""
     lead_id: int
+
+
+class BulkLeadAnalysisRequest(BaseModel):
+    """Request schema for analyzing multiple found leads with AI."""
+    lead_ids: Optional[List[int]] = None  # Specific lead IDs to analyze
+    import_batch_id: Optional[str] = None  # Or analyze all leads from a batch
+    product_description: str  # Your product/service description for context
+    target_criteria: Optional[str] = None  # Optional target criteria
 
 
 class PainPointAnalysisRequest(BaseModel):

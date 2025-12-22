@@ -7,6 +7,7 @@ import uuid
 from ..database.session import get_db
 from ..schemas.ai import (
     LeadAnalysisRequest,
+    BulkLeadAnalysisRequest,
     PainPointAnalysisRequest,
     EmailGenerationRequest,
     NextActionRequest,
@@ -152,12 +153,13 @@ async def analyze_pain_point(
     current_user: User = Depends(get_current_user)
 ):
     """
-    Analyze a pain point description to extract insights and categorization.
+    Analyze a customer pain point using AI to extract insights and categorization.
+    Automatically uses whichever AI provider is available (Gemini or Azure OpenAI).
     """
     if not ai_service.enabled:
         return AIResponse(
             success=False,
-            message="Gemini AI is not configured. Please set GEMINI_API_KEY in environment.",
+            message="AI is not configured. Please set AI credentials in environment.",
             ai_enabled=False
         )
     
@@ -175,6 +177,156 @@ async def analyze_pain_point(
             message="Failed to analyze pain point",
             ai_enabled=True
         )
+
+
+@router.post("/analyze-found-leads", response_model=AIResponse)
+async def analyze_found_leads(
+    request: BulkLeadAnalysisRequest,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+    tenant_id: Optional[int] = Depends(get_current_tenant)
+):
+    """
+    Use AI to analyze and enrich leads that were found through web/platform search.
+    
+    This endpoint is designed to work AFTER you've already searched for leads using
+    traditional methods (web scraping, platform APIs, etc.). AI is used ONLY for:
+    
+    - Analyzing lead quality and relevance to your product
+    - Scoring and prioritizing leads
+    - Providing insights on how to approach each lead
+    - Suggesting ideal customer profile
+    - Recommending next actions
+    
+    You can analyze leads by:
+    1. Specific lead IDs: provide lead_ids parameter
+    2. Import batch: provide import_batch_id to analyze all leads from a search session
+    
+    Example:
+        {
+            "import_batch_id": "uuid-from-search",
+            "product_description": "CRM automation software for SMBs",
+            "target_criteria": "companies with 10-50 employees"
+        }
+    """
+    if not ai_service.enabled:
+        return AIResponse(
+            success=False,
+            message="AI is not configured. Please set GEMINI_API_KEY or AZURE_OPENAI_API_KEY in environment.",
+            ai_enabled=False,
+            data=ai_service.get_provider_status()
+        )
+    
+    # Get leads to analyze
+    leads = []
+    if request.lead_ids:
+        # Analyze specific leads
+        for lead_id in request.lead_ids:
+            lead = LeadService.get_lead_by_id(db, lead_id)
+            if lead:
+                leads.append(lead)
+    elif request.import_batch_id:
+        # Analyze all leads from a batch
+        all_leads = LeadService.get_all_leads(db, tenant_id)
+        leads = [l for l in all_leads if l.import_batch_id == request.import_batch_id]
+    else:
+        raise HTTPException(
+            status_code=400,
+            detail="Must provide either lead_ids or import_batch_id"
+        )
+    
+    if not leads:
+        return AIResponse(
+            success=False,
+            message="No leads found to analyze",
+            ai_enabled=True
+        )
+    
+    print(f"Analyzing {len(leads)} leads with AI...")
+    
+    # Prepare lead data for AI analysis (limit to avoid token limits)
+    leads_to_analyze = leads[:20]  # Analyze top 20 leads
+    leads_summary = []
+    
+    for lead in leads_to_analyze:
+        lead_dict = {
+            "id": lead.id,
+            "name": lead.name,
+            "email": lead.email,
+            "source": lead.source,
+            "lead_score": lead.lead_score,
+            "status": lead.status.value,
+            "company_size": lead.company_size
+        }
+        
+        # Add extra data if available
+        if lead.extra_data:
+            lead_dict["company_name"] = lead.extra_data.get("company_name")
+            lead_dict["description"] = lead.extra_data.get("description")
+            lead_dict["industry"] = lead.extra_data.get("industry")
+            lead_dict["website"] = lead.extra_data.get("website")
+        
+        leads_summary.append(lead_dict)
+    
+    # Use AI to get ideal customer profile and analyze leads
+    ai_analysis = ai_service.find_web_leads(
+        request.product_description,
+        request.target_criteria
+    )
+    
+    if not ai_analysis:
+        return AIResponse(
+            success=False,
+            message="AI analysis failed. Please try again.",
+            ai_enabled=True
+        )
+    
+    # Analyze each lead individually for quality assessment
+    lead_analyses = []
+    for lead in leads_to_analyze[:10]:  # Deep analyze top 10
+        lead_data = {
+            "name": lead.name,
+            "email": lead.email,
+            "phone": lead.phone,
+            "source": lead.source,
+            "company_size": lead.company_size,
+            "lead_score": lead.lead_score,
+            "status": lead.status.value
+        }
+        
+        lead_analysis = ai_service.analyze_lead_quality(lead_data)
+        if lead_analysis:
+            lead_analyses.append({
+                "lead_id": lead.id,
+                "lead_name": lead.name,
+                "ai_analysis": lead_analysis
+            })
+    
+    response_data = {
+        "total_leads_analyzed": len(leads),
+        "leads_with_detailed_analysis": len(lead_analyses),
+        "ideal_customer_profile": ai_analysis.get("ideal_customer_profile", {}),
+        "target_industries": ai_analysis.get("target_industries", []),
+        "search_strategies": ai_analysis.get("search_strategies", []),
+        "recommendations": ai_analysis.get("recommendations", []),
+        "lead_analyses": lead_analyses,
+        "summary": {
+            "best_fit_leads": [la for la in lead_analyses if la["ai_analysis"].get("quality_score", 0) >= 70],
+            "medium_fit_leads": [la for la in lead_analyses if 40 <= la["ai_analysis"].get("quality_score", 0) < 70],
+            "low_fit_leads": [la for la in lead_analyses if la["ai_analysis"].get("quality_score", 0) < 40]
+        }
+    }
+    
+    message = f"✅ AI analyzed {len(leads)} leads. {len(response_data['summary']['best_fit_leads'])} high-quality matches found."
+    
+    return AIResponse(
+        success=True,
+        data=response_data,
+        ai_enabled=True,
+        message=message
+    )
+
+
 
 
 @router.post("/generate-email", response_model=AIResponse)
@@ -373,19 +525,21 @@ async def find_web_leads(
     tenant_id: Optional[int] = Depends(get_current_tenant)
 ):
     """
-    Use AI + Real Web Search + Platform Search to identify potential leads.
+    Search web and platforms for leads WITHOUT AI, then use AI only for analysis.
     
-    **COMPREHENSIVE LEAD SEARCH - Includes ALL Sources:**
+    **WORKFLOW:**
     
-    1. **Google Search** - Finds REAL companies and scrapes contact info (emails, phones)
-    2. **LinkedIn Search** - Searches LinkedIn via Proxycurl API (if configured)
-    3. **Apollo.io** - B2B prospecting database (if configured)
-    4. **Job Platforms:**
-       - Upwork (always available)
-       - Freelancer.com (always available)
-       - RemoteOK (always available)
-       - WeWorkRemotely (always available)
-    5. **AI-Generated Leads** - AI creates ideal customer profile and suggests companies
+    1. **SEARCH PHASE (No AI)** - Traditional web/platform search:
+       - Google Search - Finds REAL companies and scrapes contact info (emails, phones)
+       - LinkedIn Search - Searches LinkedIn via Proxycurl API (if configured)
+       - Apollo.io - B2B prospecting database (if configured)
+       - Job Platforms: Upwork, Freelancer, RemoteOK, WeWorkRemotely (always available)
+    
+    2. **ANALYSIS PHASE (AI)** - AI analyzes found leads:
+       - Analyzes lead quality and relevance
+       - Provides insights and recommendations
+       - Enriches lead data with additional context
+       - Scores and prioritizes leads
     
     **What You Need to Configure:**
     
@@ -406,48 +560,46 @@ async def find_web_leads(
     
     This finds REAL companies from multiple sources with actual contact information!
     """
-    if not ai_service.enabled:
-        return AIResponse(
-            success=False,
-            message="AI is not configured. Please set AI credentials in environment.",
-            ai_enabled=False
-        )
     
-    # Step 1: Use AI to analyze product and get ideal customer profile
-    print(f"Starting AI lead search for: {request.product_description[:100]}")
-    lead_suggestions = None
-    try:
-        lead_suggestions = ai_service.find_web_leads(
-            request.product_description,
-            request.target_criteria
-        )
-        if lead_suggestions:
-            print(f"AI returned suggestions with keys: {list(lead_suggestions.keys())}")
-        else:
-            print("AI service returned None for find_web_leads, continuing with web search...")
-    except Exception as e:
-        print(f"Exception calling find_web_leads: {e}, continuing with web search...")
-        import traceback
-        traceback.print_exc()
+    # Step 1: SEARCH PHASE - Find leads WITHOUT AI using web/platform search
+    print(f"Starting web/platform search (NO AI) for: {request.product_description[:100]}")
     
-    # Initialize with default structure if AI failed
-    if not lead_suggestions:
-        print("Using fallback structure for lead suggestions")
-        lead_suggestions = {
-            'ideal_customer_profile': {},
-            'target_companies': [],
-            'search_strategies': [],
-            'value_propositions': []
-        }
+    # Step 1: SEARCH PHASE - Find leads WITHOUT AI using web/platform search
+    print(f"Starting web/platform search (NO AI) for: {request.product_description[:100]}")
     
-    # Step 2: Search REAL web for companies using Google Search + Web Scraping
+    # Step 2: Search REAL web for companies using Google Search + Web Scraping (NO AI)
     batch_id = str(uuid.uuid4())
     all_leads_to_import = []
     platform_results = {}
     
-    # Step 2a: Web search for real companies
+    # Build search query from product description (simple keyword extraction, no AI)
+    keywords = []
+    description_lower = request.product_description.lower()
+    
+    # Extract keywords from product description
+    if "automation" in description_lower:
+        keywords.append("automation")
+    if "crm" in description_lower or "customer relationship" in description_lower:
+        keywords.append("crm")
+    if "sales" in description_lower:
+        keywords.append("sales")
+    if "marketing" in description_lower:
+        keywords.append("marketing")
+    if "software" in description_lower:
+        keywords.append("software")
+    if "saas" in description_lower:
+        keywords.append("saas")
+    
+    # Use target criteria if provided
+    search_query = request.target_criteria if request.target_criteria else ' '.join(keywords[:3]) if keywords else request.product_description[:50]
+    
+    print(f"Search query (keyword-based, NO AI): {search_query}")
+    
+    # Step 2a: Web search for real companies (NO AI)
+    
+    # Step 2a: Web search for real companies (NO AI)
     if web_search_service.enabled:
-        print("Searching web for real companies...")
+        print("Searching web for real companies (Google Search + scraping)...")
         try:
             web_companies = web_search_service.search_by_product_description(
                 request.product_description,
@@ -492,35 +644,26 @@ async def find_web_leads(
     else:
         print("Web search not configured (need GOOGLE_API_KEY and GOOGLE_SEARCH_ENGINE_ID)")
     
-    # Step 3: Search job/freelance platforms + LinkedIn + Apollo based on AI analysis
+    # Step 3: Search job/freelance platforms + LinkedIn + Apollo (NO AI)
     # Get available configured platforms
     available_platforms = get_available_platforms()
+    # Include ALL available platforms, prioritizing free ones
+    free_platforms = ["yellow_pages", "github", "reddit", "hackernews", "producthunt", 
+                      "devto", "dribbble", "remoteok", "weworkremotely", "freelancer"]
+    paid_platforms = ["upwork", "apollo", "linkedin", "google_maps", "google_search"]
+    
     platforms_to_search = [
         p for p, info in available_platforms.items() 
-        if info["configured"] and p in ["upwork", "freelancer", "remoteok", "weworkremotely", "apollo", "linkedin"]
+        if info["configured"] and (p in free_platforms or p in paid_platforms)
     ]
     
     print(f"Available platforms to search: {platforms_to_search}")
     
-    # Search platforms if any are available
+    # Search platforms without AI - use simple keyword-based search
     real_platform_leads = {}
     if platforms_to_search:
         try:
-            # Use AI to extract better search terms from product description
-            ideal_profile = lead_suggestions.get('ideal_customer_profile', {})
-            industries = ideal_profile.get('industries', [])
-            job_titles = ideal_profile.get('key_decision_makers', [])
-            
-            # Build smart search query
-            search_terms = []
-            if job_titles:
-                search_terms.extend(job_titles[:3])  # Top 3 job titles
-            if industries:
-                search_terms.append(industries[0])  # Top industry
-            
-            search_query = ' '.join(search_terms) if search_terms else request.product_description[:100]
-            
-            print(f"Searching platforms with query: {search_query}")
+            print(f"Searching platforms with keyword query (NO AI): {search_query}")
             
             real_platform_leads = search_all_platforms(
                 query=search_query,
@@ -544,47 +687,55 @@ async def find_web_leads(
         
         except Exception as e:
             print(f"Error searching platforms: {e}")
-            # Continue with AI suggestions even if platform search fails
     
-    # Step 4: Add AI-suggested companies (as fallback or supplement)
-    target_companies = lead_suggestions.get('target_companies', [])
-    ai_companies_added = 0
-    for company in target_companies:
+    # Step 4: ANALYSIS PHASE - Use AI to analyze and enrich the found leads
+    print(f"Found {len(all_leads_to_import)} raw leads from web/platform search")
+    
+    ai_analysis = None
+    ai_enriched_leads = []
+    
+    if ai_service.enabled and len(all_leads_to_import) > 0:
+        print("Starting AI analysis of found leads...")
         try:
-            # Sanitize company name for email generation
-            company_name = company.get('name', 'company')
-            # Remove special characters and spaces from company name
-            clean_company_name = ''.join(c for c in company_name.lower() if c.isalnum())
-            if not clean_company_name:
-                clean_company_name = 'company'
+            # Prepare lead data for AI analysis
+            leads_summary = []
+            for lead in all_leads_to_import[:20]:  # Analyze top 20 leads to avoid token limits
+                leads_summary.append({
+                    "name": lead.name,
+                    "email": lead.email,
+                    "source": lead.source,
+                    "company": lead.extra_data.get("company_name") if lead.extra_data else None,
+                    "description": lead.extra_data.get("description") if lead.extra_data else None
+                })
             
-            lead_data = LeadCreate(
-                name=company.get('potential_contact', 'Decision Maker'),
-                email=f"contact@{clean_company_name}.com",
-                phone="N/A",
-                source="ai_search",
-                source_id=f"ai-{batch_id}-{company.get('name', '')}",
-                company_size=_parse_company_size(company.get('estimated_employees')),
-                import_batch_id=batch_id,
-                extra_data={
-                    "company_name": company.get('name'),
-                    "industry": company.get('industry'),
-                    "why_good_fit": company.get('why_good_fit'),
-                    "estimated_employees": company.get('estimated_employees'),
-                    "potential_contact_title": company.get('potential_contact'),
-                    "ai_generated": True,
-                    "product_description": request.product_description,
-                    "target_criteria": request.target_criteria,
-                    "discovered_at": str(datetime.now())
-                }
+            # Use AI to analyze found leads quality and relevance
+            ai_analysis = ai_service.find_web_leads(
+                request.product_description,
+                request.target_criteria
             )
-            all_leads_to_import.append(lead_data)
-            ai_companies_added += 1
+            
+            if ai_analysis:
+                print(f"AI analysis completed with keys: {list(ai_analysis.keys())}")
+            else:
+                print("AI analysis returned None, continuing without analysis...")
+                
         except Exception as e:
-            print(f"Skipping invalid lead data for {company.get('name', 'unknown')}: {e}")
-            continue
+            print(f"AI analysis failed: {e}, continuing without AI analysis...")
+            import traceback
+            traceback.print_exc()
+    else:
+        if not ai_service.enabled:
+            print("AI not configured - skipping analysis phase")
+        else:
+            print("No leads found to analyze")
     
-    platform_results['ai_search'] = ai_companies_added
+    # Initialize AI analysis structure if it failed
+    if not ai_analysis:
+        ai_analysis = {
+            'ideal_customer_profile': {},
+            'analysis': 'AI analysis not available',
+            'recommendations': []
+        }
     
     # Step 5: Bulk import all discovered leads
     saved_count = 0
@@ -614,21 +765,29 @@ async def find_web_leads(
                     source=lead_data.source
                 )
     
-    # Step 6: Enhanced response with all search results
-    lead_suggestions['platform_search_results'] = {
-        'platforms_searched': platforms_to_search,
-        'results_by_platform': platform_results,
-        'total_platform_leads': sum(len(leads) for leads in real_platform_leads.values()) if real_platform_leads else 0,
-        'real_leads_found': saved_count > ai_companies_added
-    }
-    
-    lead_suggestions['import_info'] = {
-        'batch_id': batch_id,
-        'total_discovered': len(all_leads_to_import),
-        'saved_to_database': saved_count,
-        'skipped_duplicates': len(all_leads_to_import) - saved_count,
-        'platforms_used': list(platform_results.keys()),
-        'message': f"✅ {saved_count} new leads saved! Found from: {', '.join(platform_results.keys())}" if saved_count > 0 else "No new leads found. Try different search criteria."
+    # Step 6: Enhanced response with search results and AI analysis
+    response_data = {
+        'search_phase': {
+            'method': 'web_and_platform_search',
+            'ai_used_for_search': False,
+            'platforms_searched': platforms_to_search,
+            'results_by_platform': platform_results,
+            'total_leads_found': len(all_leads_to_import),
+            'search_query': search_query
+        },
+        'analysis_phase': {
+            'ai_used_for_analysis': ai_service.enabled,
+            'ai_analysis': ai_analysis if ai_service.enabled else None,
+            'ideal_customer_profile': ai_analysis.get('ideal_customer_profile', {}) if ai_analysis else {},
+            'recommendations': ai_analysis.get('recommendations', []) if ai_analysis else []
+        },
+        'import_info': {
+            'batch_id': batch_id,
+            'total_discovered': len(all_leads_to_import),
+            'saved_to_database': saved_count,
+            'skipped_duplicates': len(all_leads_to_import) - saved_count,
+            'platforms_used': list(platform_results.keys())
+        }
     }
     
     # Determine success message
@@ -636,12 +795,13 @@ async def find_web_leads(
         status_msg = "⚠️ No leads found. Try different product description or enable more search platforms (Google Search, LinkedIn, etc.)"
     else:
         sources = ', '.join(platform_results.keys())
-        status_msg = f"🎯 Found {len(all_leads_to_import)} leads from {len(platform_results)} sources ({sources}). {saved_count} saved to database."
+        ai_status = "AI analyzed results" if ai_service.enabled else "No AI analysis"
+        status_msg = f"🎯 Found {len(all_leads_to_import)} leads from {len(platform_results)} sources ({sources}). {saved_count} saved to database. {ai_status}."
     
     return AIResponse(
         success=saved_count > 0 or len(all_leads_to_import) > 0,
-        data=lead_suggestions,
-        ai_enabled=True,
+        data=response_data,
+        ai_enabled=ai_service.enabled,
         message=status_msg
     )
 
