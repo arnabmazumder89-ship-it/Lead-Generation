@@ -41,21 +41,153 @@ def upgrade():
             conn.execute(text("""
                 CREATE TABLE tenants (
                     id INTEGER PRIMARY KEY AUTOINCREMENT,
-                    company_name VARCHAR NOT NULL,
-                    slug VARCHAR UNIQUE NOT NULL,
+                    company_name VARCHAR(255) NOT NULL,
+                    slug VARCHAR(100) UNIQUE NOT NULL,
+                    domain VARCHAR(255),
                     subscription_plan VARCHAR NOT NULL,
                     subscription_status VARCHAR NOT NULL,
-                    max_leads INTEGER,
-                    max_users INTEGER,
-                    ai_requests_limit INTEGER,
+                    trial_ends_at TIMESTAMP,
+                    subscription_ends_at TIMESTAMP,
+                    ai_requests_limit INTEGER DEFAULT 100,
+                    ai_requests_used INTEGER DEFAULT 0,
+                    ai_requests_reset_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                    storage_limit_mb INTEGER DEFAULT 1000,
+                    storage_used_mb INTEGER DEFAULT 0,
+                    max_users INTEGER DEFAULT 3,
+                    max_leads INTEGER DEFAULT 1000,
+                    settings TEXT,
+                    features_enabled TEXT,
+                    is_active BOOLEAN DEFAULT 1,
+                    is_verified BOOLEAN DEFAULT 0,
                     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-                    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+                    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                    deleted_at TIMESTAMP,
+                    billing_email VARCHAR(255),
+                    support_email VARCHAR(255),
+                    phone VARCHAR(50),
+                    address_line1 VARCHAR(255),
+                    address_line2 VARCHAR(255),
+                    city VARCHAR(100),
+                    state VARCHAR(100),
+                    country VARCHAR(100),
+                    postal_code VARCHAR(20)
                 )
             """))
             conn.commit()
             print("  ✓ Created tenants table")
         else:
             print("  ⊘ Tenants table already exists")
+            
+            # Add missing columns to tenants table
+            if not column_exists('tenants', 'domain'):
+                conn.execute(text("ALTER TABLE tenants ADD COLUMN domain VARCHAR(255)"))
+                conn.commit()
+                print("  ✓ Added domain column")
+            
+            if not column_exists('tenants', 'trial_ends_at'):
+                conn.execute(text("ALTER TABLE tenants ADD COLUMN trial_ends_at TIMESTAMP"))
+                conn.commit()
+                print("  ✓ Added trial_ends_at column")
+            
+            if not column_exists('tenants', 'subscription_ends_at'):
+                conn.execute(text("ALTER TABLE tenants ADD COLUMN subscription_ends_at TIMESTAMP"))
+                conn.commit()
+                print("  ✓ Added subscription_ends_at column")
+            
+            if not column_exists('tenants', 'ai_requests_limit'):
+                conn.execute(text("ALTER TABLE tenants ADD COLUMN ai_requests_limit INTEGER DEFAULT 100"))
+                conn.commit()
+                print("  ✓ Added ai_requests_limit column")
+            
+            if not column_exists('tenants', 'ai_requests_used'):
+                conn.execute(text("ALTER TABLE tenants ADD COLUMN ai_requests_used INTEGER DEFAULT 0"))
+                conn.commit()
+                print("  ✓ Added ai_requests_used column")
+            
+            if not column_exists('tenants', 'ai_requests_reset_at'):
+                conn.execute(text("ALTER TABLE tenants ADD COLUMN ai_requests_reset_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP"))
+                conn.commit()
+                print("  ✓ Added ai_requests_reset_at column")
+            
+            if not column_exists('tenants', 'storage_limit_mb'):
+                conn.execute(text("ALTER TABLE tenants ADD COLUMN storage_limit_mb INTEGER DEFAULT 1000"))
+                conn.commit()
+                print("  ✓ Added storage_limit_mb column")
+            
+            if not column_exists('tenants', 'storage_used_mb'):
+                conn.execute(text("ALTER TABLE tenants ADD COLUMN storage_used_mb INTEGER DEFAULT 0"))
+                conn.commit()
+                print("  ✓ Added storage_used_mb column")
+            
+            if not column_exists('tenants', 'settings'):
+                conn.execute(text("ALTER TABLE tenants ADD COLUMN settings TEXT"))
+                conn.commit()
+                print("  ✓ Added settings column")
+            
+            if not column_exists('tenants', 'features_enabled'):
+                conn.execute(text("ALTER TABLE tenants ADD COLUMN features_enabled TEXT"))
+                conn.commit()
+                print("  ✓ Added features_enabled column")
+            
+            if not column_exists('tenants', 'is_active'):
+                conn.execute(text("ALTER TABLE tenants ADD COLUMN is_active BOOLEAN DEFAULT 1"))
+                conn.commit()
+                print("  ✓ Added is_active column")
+            
+            if not column_exists('tenants', 'is_verified'):
+                conn.execute(text("ALTER TABLE tenants ADD COLUMN is_verified BOOLEAN DEFAULT 0"))
+                conn.commit()
+                print("  ✓ Added is_verified column")
+            
+            if not column_exists('tenants', 'deleted_at'):
+                conn.execute(text("ALTER TABLE tenants ADD COLUMN deleted_at TIMESTAMP"))
+                conn.commit()
+                print("  ✓ Added deleted_at column")
+            
+            if not column_exists('tenants', 'billing_email'):
+                conn.execute(text("ALTER TABLE tenants ADD COLUMN billing_email VARCHAR(255)"))
+                conn.commit()
+                print("  ✓ Added billing_email column")
+            
+            if not column_exists('tenants', 'support_email'):
+                conn.execute(text("ALTER TABLE tenants ADD COLUMN support_email VARCHAR(255)"))
+                conn.commit()
+                print("  ✓ Added support_email column")
+            
+            if not column_exists('tenants', 'phone'):
+                conn.execute(text("ALTER TABLE tenants ADD COLUMN phone VARCHAR(50)"))
+                conn.commit()
+                print("  ✓ Added phone column")
+            
+            if not column_exists('tenants', 'address_line1'):
+                conn.execute(text("ALTER TABLE tenants ADD COLUMN address_line1 VARCHAR(255)"))
+                conn.commit()
+                print("  ✓ Added address_line1 column")
+            
+            if not column_exists('tenants', 'address_line2'):
+                conn.execute(text("ALTER TABLE tenants ADD COLUMN address_line2 VARCHAR(255)"))
+                conn.commit()
+                print("  ✓ Added address_line2 column")
+            
+            if not column_exists('tenants', 'city'):
+                conn.execute(text("ALTER TABLE tenants ADD COLUMN city VARCHAR(100)"))
+                conn.commit()
+                print("  ✓ Added city column")
+            
+            if not column_exists('tenants', 'state'):
+                conn.execute(text("ALTER TABLE tenants ADD COLUMN state VARCHAR(100)"))
+                conn.commit()
+                print("  ✓ Added state column")
+            
+            if not column_exists('tenants', 'country'):
+                conn.execute(text("ALTER TABLE tenants ADD COLUMN country VARCHAR(100)"))
+                conn.commit()
+                print("  ✓ Added country column")
+            
+            if not column_exists('tenants', 'postal_code'):
+                conn.execute(text("ALTER TABLE tenants ADD COLUMN postal_code VARCHAR(20)"))
+                conn.commit()
+                print("  ✓ Added postal_code column")
         
         # ========== USERS TABLE ==========
         print("\n[2/6] Updating users table...")
@@ -63,13 +195,15 @@ def upgrade():
             conn.execute(text("""
                 CREATE TABLE users (
                     id INTEGER PRIMARY KEY AUTOINCREMENT,
-                    tenant_id INTEGER NOT NULL,
+                    tenant_id INTEGER,
                     name VARCHAR NOT NULL,
                     email VARCHAR UNIQUE NOT NULL,
                     password_hash VARCHAR NOT NULL,
                     role VARCHAR NOT NULL,
                     tenant_role VARCHAR,
                     is_active BOOLEAN DEFAULT 1,
+                    is_email_verified BOOLEAN DEFAULT 0,
+                    last_login_at TIMESTAMP,
                     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
                     updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
                     FOREIGN KEY (tenant_id) REFERENCES tenants(id)
@@ -90,6 +224,16 @@ def upgrade():
                 conn.execute(text("ALTER TABLE users ADD COLUMN is_active BOOLEAN DEFAULT 1"))
                 conn.commit()
                 print("  ✓ Added is_active column")
+            
+            if not column_exists('users', 'is_email_verified'):
+                conn.execute(text("ALTER TABLE users ADD COLUMN is_email_verified BOOLEAN DEFAULT 0"))
+                conn.commit()
+                print("  ✓ Added is_email_verified column")
+            
+            if not column_exists('users', 'last_login_at'):
+                conn.execute(text("ALTER TABLE users ADD COLUMN last_login_at TIMESTAMP"))
+                conn.commit()
+                print("  ✓ Added last_login_at column")
         
         # ========== LEADS TABLE ==========
         print("\n[3/6] Updating leads table...")
@@ -100,8 +244,9 @@ def upgrade():
                     tenant_id INTEGER NOT NULL,
                     name VARCHAR NOT NULL,
                     email VARCHAR NOT NULL,
-                    company VARCHAR,
                     phone VARCHAR,
+                    company VARCHAR,
+                    company_size INTEGER,
                     status VARCHAR NOT NULL,
                     lead_score INTEGER DEFAULT 0,
                     source VARCHAR,
@@ -141,6 +286,11 @@ def upgrade():
                 conn.execute(text("ALTER TABLE leads ADD COLUMN extra_data TEXT"))
                 conn.commit()
                 print("  ✓ Added extra_data column")
+            
+            if not column_exists('leads', 'company_size'):
+                conn.execute(text("ALTER TABLE leads ADD COLUMN company_size INTEGER"))
+                conn.commit()
+                print("  ✓ Added company_size column")
         
         # ========== ACTIVITIES TABLE ==========
         print("\n[4/6] Updating activities table...")
