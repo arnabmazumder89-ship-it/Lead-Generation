@@ -1,5 +1,6 @@
 import React, { useState } from "react";
 import { Button } from "./Button";
+import { Icon } from "./Icon";
 import { aiService } from "../services/aiService";
 
 interface WebLeadFinderProps {
@@ -58,12 +59,27 @@ const emptyResults: WebLeadFinderResult = {
   import_info: undefined,
 };
 
+// Small labelled block used across the result cards.
+const Card: React.FC<{
+  title: string;
+  children: React.ReactNode;
+  className?: string;
+}> = ({ title, children, className = "" }) => (
+  <section
+    className={`rounded-xl border border-line bg-card p-4 shadow-soft ${className}`}
+  >
+    <h4 className="eyebrow">{title}</h4>
+    <div className="mt-3">{children}</div>
+  </section>
+);
+
 export const WebLeadFinder: React.FC<WebLeadFinderProps> = ({ onClose }) => {
   const [productDescription, setProductDescription] = useState("");
   const [targetCriteria, setTargetCriteria] = useState("");
   const [isSearching, setIsSearching] = useState(false);
   const [results, setResults] = useState<WebLeadFinderResult | null>(null);
   const [error, setError] = useState("");
+  const [copiedIndex, setCopiedIndex] = useState<number | null>(null);
   const [showEmailForm, setShowEmailForm] = useState(false);
   const [emailSubject, setEmailSubject] = useState("");
   const [emailTemplate, setEmailTemplate] = useState("");
@@ -71,6 +87,7 @@ export const WebLeadFinder: React.FC<WebLeadFinderProps> = ({ onClose }) => {
   const [telegramChatId, setTelegramChatId] = useState("");
   const [adminEmail, setAdminEmail] = useState("");
   const [isSendingEmails, setIsSendingEmails] = useState(false);
+  const [campaignStarted, setCampaignStarted] = useState<string | null>(null);
 
   const resetEmailForm = () => {
     setEmailSubject("");
@@ -83,7 +100,7 @@ export const WebLeadFinder: React.FC<WebLeadFinderProps> = ({ onClose }) => {
 
   const handleSearch = async () => {
     if (!productDescription.trim()) {
-      setError("Please describe your product or service");
+      setError("Describe what you're selling so the search has something to go on.");
       return;
     }
 
@@ -102,39 +119,43 @@ export const WebLeadFinder: React.FC<WebLeadFinderProps> = ({ onClose }) => {
         setResults((response.data as WebLeadFinderResult) || emptyResults);
       } else {
         setResults(emptyResults);
-        setError(response.message || "Failed to find leads");
+        setError(response.message || "The search came back empty.");
       }
     } catch (err) {
-      setError("Failed to connect to AI service");
+      setError("Couldn't reach the AI service. Try again in a moment.");
       setResults(emptyResults);
     } finally {
       setIsSearching(false);
     }
   };
 
-  const copyToClipboard = (text: string) => {
-    if (navigator && navigator.clipboard && navigator.clipboard.writeText) {
-      navigator.clipboard.writeText(text).catch(() => {
-        setError("Unable to copy to clipboard");
-      });
+  const copyToClipboard = (text: string, index: number) => {
+    if (navigator?.clipboard?.writeText) {
+      navigator.clipboard
+        .writeText(text)
+        .then(() => {
+          setCopiedIndex(index);
+          setTimeout(() => setCopiedIndex(null), 2000);
+        })
+        .catch(() => setError("Couldn't copy that to the clipboard."));
     } else {
-      setError("Clipboard not available in this browser");
+      setError("This browser doesn't allow clipboard access.");
     }
   };
 
   const handleSendColdEmails = async () => {
     if (!results || !results.target_companies?.length) {
-      setError("No target companies available");
+      setError("There are no target companies to email yet.");
       return;
     }
 
     if (!emailSubject.trim() || !emailTemplate.trim() || !senderName.trim()) {
-      setError("Please fill in all email fields");
+      setError("Fill in your name, the subject, and the template.");
       return;
     }
 
     if (!telegramChatId.trim() || !adminEmail.trim()) {
-      setError("Please provide Telegram Chat ID and admin email");
+      setError("Add a Telegram chat ID and an admin email for replies.");
       return;
     }
 
@@ -152,17 +173,16 @@ export const WebLeadFinder: React.FC<WebLeadFinderProps> = ({ onClose }) => {
       });
 
       if (response.success) {
-        const campaignMessage =
-          response.data?.message || "Cold email campaign started.";
-        window.alert(
-          `✅ Cold email campaign started!\n\n${campaignMessage}\n\nReplies will be forwarded to:\n💬 Telegram Chat ID: ${telegramChatId}\n📧 Email: ${adminEmail}`
+        setCampaignStarted(
+          response.data?.message ||
+            `Campaign started. Replies go to ${telegramChatId} on Telegram and ${adminEmail}.`
         );
         resetEmailForm();
       } else {
-        setError(response.message || "Failed to send cold emails");
+        setError(response.message || "The campaign didn't start.");
       }
     } catch (err) {
-      setError("Failed to initiate email campaign");
+      setError("The campaign didn't start. Try again in a moment.");
     } finally {
       setIsSendingEmails(false);
     }
@@ -171,355 +191,382 @@ export const WebLeadFinder: React.FC<WebLeadFinderProps> = ({ onClose }) => {
   const handleNewSearch = () => {
     setResults(null);
     setError("");
+    setCampaignStarted(null);
     resetEmailForm();
   };
 
   const activeResults = results || emptyResults;
+  const companyCount = activeResults.target_companies?.length || 0;
+
+  const errorBox = error && (
+    <div className="flex items-start gap-2 rounded-lg border border-signal/30 bg-signal/5 px-3 py-2.5 text-sm text-signal-deep">
+      <Icon name="alert" size={15} className="mt-0.5 shrink-0" />
+      <span>{error}</span>
+    </div>
+  );
 
   return (
-    <div className="h-full flex flex-col">
-      <div className="flex-1 overflow-y-auto px-1">
+    <div className="flex h-full flex-col">
+      <div className="flex-1 space-y-4 overflow-y-auto px-1">
+        {/* Search form */}
         {!results && (
           <div className="space-y-4">
             <div>
-              <label className="block text-sm font-medium text-ink/80 mb-2">
-                Describe Your Product/Service *
+              <label className="field-label" htmlFor="wlf-product">
+                What you're selling
               </label>
               <textarea
+                id="wlf-product"
                 value={productDescription}
                 onChange={(event) => setProductDescription(event.target.value)}
-                placeholder="e.g., We offer marketing automation software that helps B2B teams streamline campaigns..."
-                className="w-full px-4 py-3 border border-brand/25 rounded-xl bg-white/80 focus:outline-none focus:ring-2 focus:ring-accent"
+                placeholder="Marketing automation that helps B2B teams run campaigns without a dedicated ops person."
+                className="field-input resize-none"
                 rows={3}
                 disabled={isSearching}
               />
             </div>
 
             <div>
-              <label className="block text-sm font-medium text-ink/80 mb-2">
-                Target Criteria (Optional)
+              <label className="field-label" htmlFor="wlf-criteria">
+                Who to look for — optional
               </label>
               <input
+                id="wlf-criteria"
                 type="text"
                 value={targetCriteria}
                 onChange={(event) => setTargetCriteria(event.target.value)}
-                placeholder="e.g., SaaS companies in North America, 50-500 employees"
-                className="w-full px-4 py-3 border border-brand/25 rounded-xl bg-white/80 focus:outline-none focus:ring-2 focus:ring-accent"
+                placeholder="SaaS companies in North America, 50–500 employees"
+                className="field-input"
                 disabled={isSearching}
               />
             </div>
 
-            {error && (
-              <div className="p-3 bg-brand-softer/60 border border-brand/20 rounded-xl">
-                <p className="text-sm text-ink/80">{error}</p>
-              </div>
-            )}
+            {errorBox}
           </div>
         )}
 
+        {/* Results */}
         {results && (
           <div className="space-y-4">
-            <div className="flex justify-between items-center">
-              <h3 className="text-lg font-semibold text-ink">
-                Lead Search Results
-              </h3>
-              <Button
-                variant="secondary"
-                onClick={handleNewSearch}
-                className="text-sm py-1.5 px-3"
-              >
-                New Search
+            <div className="flex items-center justify-between gap-3">
+              <div>
+                <p className="eyebrow">Results</p>
+                <h3 className="mt-1 font-display text-lg font-semibold text-ink">
+                  {companyCount} {companyCount === 1 ? "company" : "companies"}{" "}
+                  worth contacting
+                </h3>
+              </div>
+              <Button variant="secondary" onClick={handleNewSearch}>
+                <Icon name="search" size={15} />
+                New search
               </Button>
             </div>
 
-            {/* Show warning if no leads found */}
+            {campaignStarted && (
+              <div className="flex items-start gap-2 rounded-lg border border-moss/30 bg-moss/10 px-3 py-2.5 text-sm text-moss">
+                <Icon name="check" size={15} className="mt-0.5 shrink-0" />
+                <span>{campaignStarted}</span>
+              </div>
+            )}
+
+            {/* Nothing found */}
             {activeResults.import_info &&
               activeResults.import_info.total_discovered === 0 && (
-                <div className="bg-yellow-50 border border-yellow-200 rounded-xl p-4">
+                <div className="rounded-xl border border-line bg-brand-softer/40 p-4">
                   <div className="flex items-start gap-3">
-                    <span className="text-2xl">⚠️</span>
-                    <div className="flex-1">
-                      <h4 className="font-semibold text-ink mb-2">
-                        No Leads Found
+                    <Icon
+                      name="alert"
+                      size={18}
+                      className="mt-0.5 shrink-0 text-haze"
+                    />
+                    <div>
+                      <h4 className="text-sm font-semibold text-ink">
+                        No leads came back
                       </h4>
-                      <p className="text-sm text-ink/70 mb-2">
-                        Try adjusting your search criteria or enabling more
-                        platforms:
+                      <p className="mt-1 text-sm text-haze">
+                        Widen the criteria, or connect more sources:
                       </p>
-                      <ul className="text-xs text-ink/60 space-y-1 list-disc list-inside">
-                        <li>Configure Google Search API for web search</li>
-                        <li>Enable LinkedIn via Proxycurl</li>
-                        <li>Add Apollo.io API key</li>
-                        <li>Try different keywords or industry terms</li>
+                      <ul className="mt-2 list-inside list-disc space-y-1 text-sm text-haze">
+                        <li>Add a Google Search API key for web search</li>
+                        <li>Connect LinkedIn through Proxycurl</li>
+                        <li>Add an Apollo.io API key</li>
+                        <li>Try broader industry terms</li>
                       </ul>
                     </div>
                   </div>
                 </div>
               )}
 
-            {/* Import Info Summary */}
+            {/* Import summary */}
             {activeResults.import_info &&
               activeResults.import_info.total_discovered! > 0 && (
-                <div className="bg-gradient-to-r from-green-50 to-brand-softer/50 border border-green-200 rounded-xl p-4">
+                <div className="rounded-xl border border-line bg-card p-4 shadow-soft">
                   <div className="flex items-start gap-3">
-                    <span className="text-2xl">✅</span>
-                    <div className="flex-1">
-                      <h4 className="font-semibold text-ink mb-2">
-                        {activeResults.import_info.message ||
-                          "Search Complete!"}
+                    <Icon
+                      name="check"
+                      size={18}
+                      className="mt-0.5 shrink-0 text-moss"
+                    />
+                    <div className="min-w-0 flex-1">
+                      <h4 className="text-sm font-semibold text-ink">
+                        {activeResults.import_info.message || "Search finished"}
                       </h4>
-                      <div className="grid grid-cols-2 gap-3 text-sm">
-                        <div>
-                          <span className="text-ink/60">Total Found:</span>
-                          <span className="ml-2 font-semibold text-ink">
-                            {activeResults.import_info.total_discovered || 0}
-                          </span>
-                        </div>
-                        <div>
-                          <span className="text-ink/60">Saved to DB:</span>
-                          <span className="ml-2 font-semibold text-accent">
-                            {activeResults.import_info.saved_to_database || 0}
-                          </span>
-                        </div>
-                        {activeResults.import_info.skipped_duplicates! > 0 && (
-                          <div>
-                            <span className="text-ink/60">Duplicates:</span>
-                            <span className="ml-2 font-medium text-ink/70">
-                              {activeResults.import_info.skipped_duplicates}
-                            </span>
+
+                      <div className="mt-3 grid grid-cols-3 gap-4">
+                        {[
+                          {
+                            label: "Found",
+                            value:
+                              activeResults.import_info.total_discovered || 0,
+                            color: "text-ink",
+                          },
+                          {
+                            label: "Saved",
+                            value:
+                              activeResults.import_info.saved_to_database || 0,
+                            color: "text-moss",
+                          },
+                          {
+                            label: "Duplicates",
+                            value:
+                              activeResults.import_info.skipped_duplicates || 0,
+                            color: "text-haze",
+                          },
+                        ].map((stat) => (
+                          <div key={stat.label}>
+                            <div
+                              className={`font-display text-2xl font-semibold tnum ${stat.color}`}
+                            >
+                              {stat.value}
+                            </div>
+                            <div className="mt-0.5 font-mono text-[11px] uppercase tracking-widest text-haze">
+                              {stat.label}
+                            </div>
                           </div>
-                        )}
+                        ))}
                       </div>
-                      {activeResults.import_info.platforms_used &&
-                        activeResults.import_info.platforms_used.length > 0 && (
-                          <div className="mt-2 flex flex-wrap gap-1.5">
-                            {activeResults.import_info.platforms_used.map(
-                              (platform, idx) => (
-                                <span
-                                  key={idx}
-                                  className="px-2 py-1 bg-white/80 text-accent text-xs rounded-full border border-accent/30"
-                                >
-                                  {platform}
-                                </span>
-                              )
-                            )}
-                          </div>
-                        )}
+
+                      {activeResults.import_info.platforms_used?.length ? (
+                        <div className="mt-3 flex flex-wrap gap-1.5">
+                          {activeResults.import_info.platforms_used.map(
+                            (platform, idx) => (
+                              <span
+                                key={idx}
+                                className="rounded bg-moss/15 px-2 py-0.5 font-mono text-[11px] font-semibold uppercase tracking-wider text-moss"
+                              >
+                                {platform}
+                              </span>
+                            )
+                          )}
+                        </div>
+                      ) : null}
                     </div>
                   </div>
                 </div>
               )}
 
-            {/* Platform Search Results */}
-            {activeResults.platform_search_results &&
-              activeResults.platform_search_results.results_by_platform && (
-                <div className="bg-white/85 backdrop-blur rounded-xl shadow-soft border border-brand/15 p-4">
-                  <h4 className="font-semibold text-ink mb-3 text-sm">
-                    📊 Results by Platform
-                  </h4>
-                  <div className="grid grid-cols-2 gap-2">
-                    {Object.entries(
-                      activeResults.platform_search_results.results_by_platform
-                    ).map(([platform, count]) => (
-                      <div
-                        key={platform}
-                        className="flex justify-between items-center p-2 bg-brand-softer/30 rounded-lg"
-                      >
-                        <span className="text-xs font-medium text-ink capitalize">
-                          {platform.replace("_", " ")}
-                        </span>
-                        <span className="text-sm font-semibold text-accent">
-                          {count}
-                        </span>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              )}
+            {/* By platform */}
+            {activeResults.platform_search_results?.results_by_platform && (
+              <Card title="By platform">
+                <ul className="divide-y divide-line">
+                  {Object.entries(
+                    activeResults.platform_search_results.results_by_platform
+                  ).map(([platform, count]) => (
+                    <li
+                      key={platform}
+                      className="flex items-center justify-between py-2"
+                    >
+                      <span className="text-sm capitalize text-ink-soft">
+                        {platform.replace(/_/g, " ")}
+                      </span>
+                      <span className="font-mono text-sm font-semibold tnum text-ink">
+                        {count}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              </Card>
+            )}
 
-            {/* Only show ICP if AI provided it */}
+            {/* ICP */}
             {activeResults.ideal_customer_profile && (
-              <div className="bg-white/85 backdrop-blur rounded-xl shadow-soft border border-brand/15 p-4">
-                <h4 className="font-semibold text-ink mb-3 text-sm">
-                  💼 Ideal Customer Profile
-                </h4>
-                <div className="grid grid-cols-2 gap-3 text-sm text-ink/80">
+              <Card title="Ideal customer profile">
+                <div className="grid gap-4 sm:grid-cols-2">
                   <div>
-                    <span className="font-medium text-ink text-xs">
-                      Company Size:
-                    </span>
-                    <p className="text-ink text-sm">
-                      {activeResults.ideal_customer_profile?.company_size ||
-                        "—"}
+                    <p className="font-mono text-[11px] uppercase tracking-wider text-haze">
+                      Company size
+                    </p>
+                    <p className="mt-1 text-sm text-ink">
+                      {activeResults.ideal_customer_profile.company_size || "—"}
                     </p>
                   </div>
                   <div>
-                    <span className="font-medium text-ink text-xs">
-                      Budget Range:
-                    </span>
-                    <p className="text-ink text-sm">
-                      {activeResults.ideal_customer_profile?.budget_range ||
-                        "—"}
+                    <p className="font-mono text-[11px] uppercase tracking-wider text-haze">
+                      Budget
+                    </p>
+                    <p className="mt-1 text-sm text-ink">
+                      {activeResults.ideal_customer_profile.budget_range || "—"}
                     </p>
                   </div>
-                  <div className="col-span-2">
-                    <span className="font-medium text-ink text-xs">
-                      Industries:
-                    </span>
-                    <div className="flex flex-wrap gap-1.5 mt-1">
-                      {activeResults.ideal_customer_profile?.industries
+                  <div className="sm:col-span-2">
+                    <p className="font-mono text-[11px] uppercase tracking-wider text-haze">
+                      Industries
+                    </p>
+                    <div className="mt-1.5 flex flex-wrap gap-1.5">
+                      {activeResults.ideal_customer_profile.industries
                         ?.length ? (
                         activeResults.ideal_customer_profile.industries.map(
                           (industry, index) => (
                             <span
                               key={index}
-                              className="px-2 py-0.5 bg-accent/15 text-accent rounded-full text-xs"
+                              className="rounded bg-signal/15 px-2 py-0.5 font-mono text-[11px] font-semibold uppercase tracking-wider text-signal-deep"
                             >
                               {industry}
                             </span>
                           )
                         )
                       ) : (
-                        <span className="text-ink/60 text-xs">
-                          No industries suggested yet
+                        <span className="text-sm text-haze">
+                          None suggested
                         </span>
                       )}
                     </div>
                   </div>
-                  <div className="col-span-2">
-                    <span className="font-medium text-ink text-xs">
-                      Target Job Titles:
-                    </span>
-                    <p className="text-ink text-sm">
-                      {activeResults.ideal_customer_profile?.job_titles?.join(
+                  <div className="sm:col-span-2">
+                    <p className="font-mono text-[11px] uppercase tracking-wider text-haze">
+                      Job titles
+                    </p>
+                    <p className="mt-1 text-sm text-ink">
+                      {activeResults.ideal_customer_profile.job_titles?.join(
                         ", "
                       ) || "—"}
                     </p>
                   </div>
                 </div>
-              </div>
+              </Card>
             )}
 
-            <div className="bg-white/90 backdrop-blur rounded-xl shadow-card border border-brand/15">
-              <div className="px-4 py-3 border-b border-brand/15 bg-brand-softer/50 rounded-t-xl">
-                <h4 className="font-semibold text-ink text-sm">
-                  Target Companies to Contact
-                </h4>
+            {/* Companies */}
+            <section className="overflow-hidden rounded-xl border border-line bg-card shadow-card">
+              <div className="border-b border-line bg-brand-softer/40 px-4 py-3">
+                <h4 className="eyebrow">Companies to contact</h4>
               </div>
-              <div className="divide-y divide-brand/10 max-h-64 overflow-y-auto">
-                {activeResults.target_companies?.length ? (
-                  activeResults.target_companies.map((company, index) => (
+              <div className="max-h-64 divide-y divide-line overflow-y-auto">
+                {companyCount ? (
+                  activeResults.target_companies!.map((company, index) => (
                     <div
                       key={index}
-                      className="p-3 hover:bg-brand-softer/40 transition-colors"
+                      className="p-4 transition-colors hover:bg-brand-softer/30"
                     >
-                      <div className="flex justify-between items-start mb-1.5">
-                        <div>
-                          <h5 className="font-semibold text-ink text-sm">
+                      <div className="flex items-start justify-between gap-3">
+                        <div className="min-w-0">
+                          <h5 className="text-sm font-semibold text-ink">
                             {company.name}
                           </h5>
-                          <p className="text-xs text-ink/70">
-                            {company.industry} • {company.estimated_employees}{" "}
+                          <p className="mt-0.5 font-mono text-[11px] uppercase tracking-wider text-haze">
+                            {company.industry} · {company.estimated_employees}{" "}
                             employees
                           </p>
                         </div>
-                        <span className="text-xs bg-accent/15 text-accent px-2 py-0.5 rounded-full font-medium flex-shrink-0 ml-2">
+                        <span className="shrink-0 rounded bg-brand-softer px-2 py-0.5 font-mono text-[11px] font-semibold uppercase tracking-wider text-ink-soft">
                           {company.potential_contact}
                         </span>
                       </div>
-                      <p className="text-xs text-ink/80">
+                      <p className="mt-2 text-sm text-ink-soft">
                         {company.why_good_fit}
                       </p>
                     </div>
                   ))
                 ) : (
-                  <div className="p-3 text-xs text-ink/60">
+                  <p className="p-4 text-sm text-haze">
                     No companies generated yet.
-                  </div>
+                  </p>
                 )}
               </div>
-            </div>
+            </section>
 
-            <div className="bg-brand-softer/70 border border-brand/20 rounded-xl p-4">
-              <h4 className="font-semibold text-ink mb-2 text-sm">
-                Search Strategies
-              </h4>
-              <ul className="space-y-1.5">
+            {/* Strategies */}
+            <Card title="Search strategies">
+              <ul className="space-y-2">
                 {activeResults.search_strategies?.length ? (
                   activeResults.search_strategies.map((strategy, index) => (
                     <li key={index} className="flex items-start gap-2">
-                      <span className="mt-0.5 text-sm">🔍</span>
-                      <span className="text-xs text-ink/80 flex-1">
+                      <Icon
+                        name="search"
+                        size={13}
+                        className="mt-1 shrink-0 text-haze"
+                      />
+                      <span className="flex-1 text-sm text-ink-soft">
                         {strategy}
                       </span>
                       <button
-                        onClick={() => copyToClipboard(strategy)}
-                        className="ml-auto text-xs text-accent hover:text-ink flex-shrink-0"
+                        onClick={() => copyToClipboard(strategy, index)}
+                        className="shrink-0 font-mono text-[11px] uppercase tracking-wider text-signal transition hover:text-signal-deep"
                       >
-                        Copy
+                        {copiedIndex === index ? "Copied" : "Copy"}
                       </button>
                     </li>
                   ))
                 ) : (
-                  <li className="text-xs text-ink/60">
-                    No search strategies available.
-                  </li>
+                  <li className="text-sm text-haze">None available.</li>
                 )}
               </ul>
-            </div>
+            </Card>
 
-            <div className="bg-white/85 backdrop-blur rounded-xl shadow-soft border border-brand/15 p-4">
-              <h4 className="font-semibold text-ink mb-2 text-sm">
-                Value Propositions by Industry
-              </h4>
-              <ul className="space-y-1.5">
+            {/* Value props */}
+            <Card title="Value propositions">
+              <ul className="space-y-2">
                 {activeResults.value_propositions?.length ? (
                   activeResults.value_propositions.map((proposition, index) => (
                     <li key={index} className="flex items-start gap-2">
-                      <span className="mt-0.5 text-sm">💡</span>
-                      <span className="text-xs text-ink/80">{proposition}</span>
+                      <Icon
+                        name="bolt"
+                        size={13}
+                        className="mt-1 shrink-0 text-haze"
+                      />
+                      <span className="text-sm text-ink-soft">
+                        {proposition}
+                      </span>
                     </li>
                   ))
                 ) : (
-                  <li className="text-xs text-ink/60">
-                    No value propositions generated yet.
-                  </li>
+                  <li className="text-sm text-haze">None generated yet.</li>
                 )}
               </ul>
-            </div>
+            </Card>
 
-            <div className="bg-white/85 backdrop-blur rounded-xl shadow-soft border border-brand/15 p-4">
-              <h4 className="font-semibold text-ink mb-2 text-sm">
-                Recommended Outreach Channels
-              </h4>
-              <ul className="space-y-1.5">
+            {/* Channels */}
+            <Card title="Outreach channels">
+              <ul className="space-y-2">
                 {activeResults.outreach_channels?.length ? (
                   activeResults.outreach_channels.map((channel, index) => (
                     <li key={index} className="flex items-start gap-2">
-                      <span className="mt-0.5 text-sm">📧</span>
-                      <span className="text-xs text-ink/80">{channel}</span>
+                      <Icon
+                        name="campaigns"
+                        size={13}
+                        className="mt-1 shrink-0 text-haze"
+                      />
+                      <span className="text-sm text-ink-soft">{channel}</span>
                     </li>
                   ))
                 ) : (
-                  <li className="text-xs text-ink/60">
-                    No outreach channels recommended yet.
-                  </li>
+                  <li className="text-sm text-haze">None recommended yet.</li>
                 )}
               </ul>
-            </div>
+            </Card>
 
-            {!showEmailForm && (
-              <div className="bg-gradient-to-r from-brand-softer via-white to-surface border border-brand/20 rounded-xl p-4 shadow-soft">
-                <div className="flex items-center justify-between gap-4">
-                  <div className="space-y-1">
-                    <h4 className="text-base font-semibold text-ink">
-                      🚀 Send Automated Cold Emails
+            {/* Campaign CTA */}
+            {!showEmailForm && companyCount > 0 && (
+              <section className="relative overflow-hidden rounded-xl border border-signal/30 bg-signal/5 p-4">
+                <span className="absolute inset-y-0 left-0 w-1 bg-signal" />
+                <div className="flex flex-wrap items-center justify-between gap-4">
+                  <div className="min-w-0">
+                    <h4 className="font-display text-base font-semibold text-ink">
+                      Email all {companyCount} of them
                     </h4>
-                    <p className="text-xs text-ink/70">
-                      Send personalized emails to all{" "}
-                      {activeResults.target_companies?.length || 0} companies
-                      automatically. Replies will be forwarded to your Telegram
-                      and email.
+                    <p className="mt-1 text-sm text-ink-soft">
+                      Personalized sends, with replies forwarded to your Telegram
+                      and inbox.
                     </p>
                   </div>
                   <Button
@@ -528,177 +575,174 @@ export const WebLeadFinder: React.FC<WebLeadFinderProps> = ({ onClose }) => {
                       setError("");
                     }}
                   >
-                    Setup Campaign
+                    Set up campaign
                   </Button>
                 </div>
-              </div>
+              </section>
             )}
 
+            {/* Campaign form */}
             {showEmailForm && (
-              <div className="bg-white/90 backdrop-blur rounded-xl shadow-card border border-brand/20 p-4 space-y-3">
-                <div className="flex justify-between items-center">
-                  <h4 className="text-base font-semibold text-ink">
-                    📧 Cold Email Campaign Setup
+              <section className="animate-rise-in rounded-xl border border-line bg-card p-4 shadow-card">
+                <div className="flex items-center justify-between gap-3">
+                  <h4 className="font-display text-base font-semibold text-ink">
+                    Cold email campaign
                   </h4>
                   <button
                     onClick={resetEmailForm}
-                    className="text-ink/40 hover:text-ink/70 text-xl"
+                    aria-label="Close campaign setup"
+                    className="flex h-8 w-8 items-center justify-center rounded-lg text-haze transition hover:bg-brand-softer/70 hover:text-ink"
                   >
-                    ✕
+                    <Icon name="close" size={15} />
                   </button>
                 </div>
 
-                <div className="grid grid-cols-2 gap-3">
-                  <div className="col-span-2">
-                    <label className="block text-xs font-medium text-ink/80 mb-1">
-                      Your Name *
+                <div className="mt-4 space-y-4">
+                  <div>
+                    <label className="field-label" htmlFor="wlf-sender">
+                      Your name
                     </label>
                     <input
+                      id="wlf-sender"
                       type="text"
                       value={senderName}
                       onChange={(event) => setSenderName(event.target.value)}
-                      placeholder="e.g., John Smith"
-                      className="w-full px-3 py-2 text-sm border border-brand/25 rounded-lg bg-white/80 focus:outline-none focus:ring-2 focus:ring-accent"
+                      placeholder="Jane Okafor"
+                      className="field-input"
                     />
                   </div>
 
-                  <div className="col-span-2">
-                    <label className="block text-xs font-medium text-ink/80 mb-1">
-                      Email Subject *
+                  <div>
+                    <label className="field-label" htmlFor="wlf-subject">
+                      Subject line
                     </label>
                     <input
+                      id="wlf-subject"
                       type="text"
                       value={emailSubject}
                       onChange={(event) => setEmailSubject(event.target.value)}
-                      placeholder="e.g., Quick question about your marketing automation"
-                      className="w-full px-3 py-2 text-sm border border-brand/25 rounded-lg bg-white/80 focus:outline-none focus:ring-2 focus:ring-accent"
+                      placeholder="Quick question about your campaign ops"
+                      className="field-input"
                     />
                   </div>
 
-                  <div className="col-span-2">
-                    <label className="block text-xs font-medium text-ink/80 mb-1">
-                      Email Template *
+                  <div>
+                    <label className="field-label" htmlFor="wlf-template">
+                      Message template
                     </label>
                     <textarea
+                      id="wlf-template"
                       value={emailTemplate}
                       onChange={(event) => setEmailTemplate(event.target.value)}
-                      placeholder="Hi {{name}},\n\nI noticed your company works in {{industry}}...\n\nUse {{name}}, {{industry}}, {{company}} as placeholders"
-                      className="w-full px-3 py-2 text-sm border border-brand/25 rounded-lg bg-white/80 focus:outline-none focus:ring-2 focus:ring-accent"
-                      rows={4}
-                    />
-                    <p className="text-xs text-ink/60 mt-1">
-                      {"Use placeholders: {{name}}, {{company}}, {{industry}}"}
-                    </p>
-                  </div>
-
-                  <div>
-                    <label className="block text-xs font-medium text-ink/80 mb-1">
-                      Telegram Chat ID *
-                    </label>
-                    <input
-                      type="text"
-                      value={telegramChatId}
-                      onChange={(event) =>
-                        setTelegramChatId(event.target.value)
+                      placeholder={
+                        "Hi {{name}},\n\nI noticed {{company}} works in {{industry}}…"
                       }
-                      placeholder="e.g., 123456789"
-                      className="w-full px-3 py-2 text-sm border border-brand/25 rounded-lg bg-white/80 focus:outline-none focus:ring-2 focus:ring-accent"
+                      className="field-input resize-none"
+                      rows={5}
                     />
-                    <p className="text-xs text-ink/60 mt-1">
-                      Replies will be sent here via Telegram bot.
+                    <p className="mt-1.5 font-mono text-[11px] text-haze">
+                      {"Placeholders: {{name}}, {{company}}, {{industry}}"}
                     </p>
                   </div>
 
-                  <div>
-                    <label className="block text-xs font-medium text-ink/80 mb-1">
-                      Admin Email *
-                    </label>
-                    <input
-                      type="email"
-                      value={adminEmail}
-                      onChange={(event) => setAdminEmail(event.target.value)}
-                      placeholder="e.g., admin@company.com"
-                      className="w-full px-3 py-2 text-sm border border-brand/25 rounded-lg bg-white/80 focus:outline-none focus:ring-2 focus:ring-accent"
-                    />
-                    <p className="text-xs text-ink/60 mt-1">
-                      Replies will be sent here too.
+                  <div className="grid gap-4 sm:grid-cols-2">
+                    <div>
+                      <label className="field-label" htmlFor="wlf-telegram">
+                        Telegram chat ID
+                      </label>
+                      <input
+                        id="wlf-telegram"
+                        type="text"
+                        value={telegramChatId}
+                        onChange={(event) =>
+                          setTelegramChatId(event.target.value)
+                        }
+                        placeholder="123456789"
+                        className="field-input font-mono text-xs"
+                      />
+                    </div>
+
+                    <div>
+                      <label className="field-label" htmlFor="wlf-admin">
+                        Admin email
+                      </label>
+                      <input
+                        id="wlf-admin"
+                        type="email"
+                        value={adminEmail}
+                        onChange={(event) => setAdminEmail(event.target.value)}
+                        placeholder="you@company.com"
+                        className="field-input"
+                      />
+                    </div>
+                  </div>
+                  <p className="text-xs text-haze">
+                    Replies land in both places.
+                  </p>
+
+                  {errorBox}
+
+                  <div className="rounded-lg border border-line bg-brand-softer/40 p-3">
+                    <p className="text-sm text-ink-soft">
+                      <span className="font-semibold text-ink">
+                        {companyCount} emails
+                      </span>{" "}
+                      go out through n8n as soon as you start the campaign.
                     </p>
+                  </div>
+
+                  <div className="flex gap-3">
+                    <Button
+                      onClick={handleSendColdEmails}
+                      disabled={isSendingEmails}
+                    >
+                      {isSendingEmails ? "Starting…" : "Start campaign"}
+                    </Button>
+                    <Button
+                      variant="secondary"
+                      onClick={resetEmailForm}
+                      disabled={isSendingEmails}
+                    >
+                      Cancel
+                    </Button>
                   </div>
                 </div>
-
-                {error && (
-                  <div className="p-3 bg-brand-softer/60 border border-brand/20 rounded-xl">
-                    <p className="text-sm text-ink/80">{error}</p>
-                  </div>
-                )}
-
-                <div className="bg-brand-softer/70 border border-brand/20 rounded-xl p-3">
-                  <div className="space-y-1 text-xs text-ink/80">
-                    <p>
-                      📨{" "}
-                      <strong className="text-ink">
-                        {activeResults.target_companies?.length || 0} emails
-                      </strong>{" "}
-                      will be sent automatically via n8n.
-                    </p>
-                    <p>
-                      💬 Replies will be forwarded to your Telegram and email
-                      instantly.
-                    </p>
-                  </div>
-                </div>
-
-                <div className="flex gap-2">
-                  <Button
-                    onClick={handleSendColdEmails}
-                    disabled={isSendingEmails}
-                    className="text-sm"
-                  >
-                    {isSendingEmails ? "Sending..." : "🚀 Send Cold Emails"}
-                  </Button>
-                  <Button
-                    variant="secondary"
-                    onClick={resetEmailForm}
-                    disabled={isSendingEmails}
-                    className="text-sm"
-                  >
-                    Cancel
-                  </Button>
-                </div>
-              </div>
+              </section>
             )}
           </div>
         )}
       </div>
 
-      {/* Footer Buttons - Fixed */}
-      <div className="flex-shrink-0 pt-4 border-t border-brand/15">
-        <div className="flex gap-2">
-          {!results && (
-            <>
-              <Button
-                onClick={handleSearch}
-                disabled={isSearching}
-                className="flex-1"
-              >
-                {isSearching ? "🤖 AI Searching..." : "🚀 Find Leads"}
-              </Button>
-              <Button
-                variant="secondary"
-                onClick={onClose}
-                disabled={isSearching}
-                className="px-6"
-              >
-                Cancel
-              </Button>
-            </>
-          )}
-          {results && (
-            <Button onClick={onClose} className="ml-auto">
-              Done
+      {/* Footer */}
+      <div className="mt-4 flex flex-shrink-0 gap-3 border-t border-line pt-4">
+        {!results ? (
+          <>
+            <Button
+              onClick={handleSearch}
+              disabled={isSearching}
+              className="flex-1"
+            >
+              {isSearching ? (
+                <>
+                  <span className="h-4 w-4 animate-spin rounded-full border-2 border-white/40 border-t-white" />
+                  Searching…
+                </>
+              ) : (
+                <>
+                  <Icon name="globe" size={15} />
+                  Find leads
+                </>
+              )}
             </Button>
-          )}
-        </div>
+            <Button variant="secondary" onClick={onClose} disabled={isSearching}>
+              Cancel
+            </Button>
+          </>
+        ) : (
+          <Button onClick={onClose} className="ml-auto">
+            Done
+          </Button>
+        )}
       </div>
     </div>
   );

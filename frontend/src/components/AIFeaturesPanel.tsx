@@ -1,13 +1,41 @@
 import React, { useState } from "react";
 import { advancedAIService } from "../services/advancedAIService";
 import { Button } from "./Button";
+import { Icon, IconName } from "./Icon";
 
 interface AIFeaturesProps {
   leadId?: number;
 }
 
+type FeatureId =
+  | "enrich"
+  | "sequence"
+  | "content"
+  | "objection"
+  | "sentiment"
+  | "competitive";
+
+const FEATURES: {
+  id: FeatureId;
+  label: string;
+  icon: IconName;
+  needsLead?: boolean;
+}[] = [
+  { id: "enrich", label: "Enrich lead", icon: "sparkle", needsLead: true },
+  {
+    id: "sequence",
+    label: "Email sequence",
+    icon: "campaigns",
+    needsLead: true,
+  },
+  { id: "content", label: "Write content", icon: "note" },
+  { id: "objection", label: "Handle objection", icon: "phone" },
+  { id: "sentiment", label: "Read sentiment", icon: "analytics" },
+  { id: "competitive", label: "Battle card", icon: "target" },
+];
+
 export const AIFeaturesPanel: React.FC<AIFeaturesProps> = ({ leadId }) => {
-  const [activeFeature, setActiveFeature] = useState<string | null>(null);
+  const [activeFeature, setActiveFeature] = useState<FeatureId | null>(null);
   const [result, setResult] = useState<any>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
@@ -32,389 +60,313 @@ export const AIFeaturesPanel: React.FC<AIFeaturesProps> = ({ leadId }) => {
   const [competitorName, setCompetitorName] = useState("");
   const [yourProduct, setYourProduct] = useState("");
 
-  const handleEnrichLead = async () => {
+  // One runner for every feature: same loading, same error surface.
+  const run = async (call: () => Promise<any>, fallback: string) => {
+    setLoading(true);
+    setError("");
+    try {
+      const response = await call();
+      if (response.success) {
+        setResult(response.data);
+      } else {
+        setError(response.message || fallback);
+      }
+    } catch {
+      setError(fallback);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleEnrichLead = () => {
     if (!leadId) return;
-
-    setLoading(true);
-    setError("");
-    try {
-      const response = await advancedAIService.enrichLead(leadId);
-      if (response.success) {
-        setResult(response.data);
-      } else {
-        setError(response.message || "Failed to enrich lead");
-      }
-    } catch (err) {
-      setError("Error enriching lead");
-    } finally {
-      setLoading(false);
-    }
+    run(
+      () => advancedAIService.enrichLead(leadId),
+      "The enrichment didn't come back. Try again in a moment."
+    );
   };
 
-  const handleGenerateContent = async () => {
-    if (!topic) return;
+  const handleGenerateContent = () =>
+    run(
+      () =>
+        advancedAIService.generateContent({
+          content_type: contentType,
+          topic,
+        }),
+      "The draft didn't come back. Try again in a moment."
+    );
 
-    setLoading(true);
-    setError("");
-    try {
-      const response = await advancedAIService.generateContent({
-        content_type: contentType,
-        topic: topic,
-      });
-      if (response.success) {
-        setResult(response.data);
-      } else {
-        setError(response.message || "Failed to generate content");
-      }
-    } catch (err) {
-      setError("Error generating content");
-    } finally {
-      setLoading(false);
-    }
+  const handleGenerateEmailSequence = () => {
+    if (!leadId) return;
+    run(
+      () =>
+        advancedAIService.generateEmailSequence({
+          leadId,
+          campaignGoal,
+          numEmails,
+        }),
+      "The sequence didn't come back. Try again in a moment."
+    );
   };
 
-  const handleGenerateEmailSequence = async () => {
-    if (!leadId || !campaignGoal) return;
+  const handleObjectionHandling = () =>
+    run(
+      () => advancedAIService.handleObjection(objection, leadId),
+      "No strategy came back. Try again in a moment."
+    );
 
-    setLoading(true);
+  const handleSentimentAnalysis = () =>
+    run(
+      () => advancedAIService.analyzeSentiment(sentimentText),
+      "The analysis didn't come back. Try again in a moment."
+    );
+
+  const handleCompetitiveIntel = () =>
+    run(
+      () => advancedAIService.getCompetitiveIntel(competitorName, yourProduct),
+      "The battle card didn't come back. Try again in a moment."
+    );
+
+  const selectFeature = (id: FeatureId) => {
+    setActiveFeature(id);
+    setResult(null);
     setError("");
-    try {
-      const response = await advancedAIService.generateEmailSequence({
-        leadId,
-        campaignGoal,
-        numEmails,
-      });
-      if (response.success) {
-        setResult(response.data);
-      } else {
-        setError(response.message || "Failed to generate sequence");
-      }
-    } catch (err) {
-      setError("Error generating email sequence");
-    } finally {
-      setLoading(false);
-    }
   };
 
-  const handleObjectionHandling = async () => {
-    if (!objection) return;
-
-    setLoading(true);
-    setError("");
-    try {
-      const response = await advancedAIService.handleObjection(
-        objection,
-        leadId
-      );
-      if (response.success) {
-        setResult(response.data);
-      } else {
-        setError(response.message || "Failed to handle objection");
-      }
-    } catch (err) {
-      setError("Error handling objection");
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  const handleSentimentAnalysis = async () => {
-    if (!sentimentText) return;
-
-    setLoading(true);
-    setError("");
-    try {
-      const response = await advancedAIService.analyzeSentiment(sentimentText);
-      if (response.success) {
-        setResult(response.data);
-      } else {
-        setError(response.message || "Failed to analyze sentiment");
-      }
-    } catch (err) {
-      setError("Error analyzing sentiment");
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  const handleCompetitiveIntel = async () => {
-    if (!competitorName || !yourProduct) return;
-
-    setLoading(true);
-    setError("");
-    try {
-      const response = await advancedAIService.getCompetitiveIntel(
-        competitorName,
-        yourProduct
-      );
-      if (response.success) {
-        setResult(response.data);
-      } else {
-        setError(response.message || "Failed to generate intelligence");
-      }
-    } catch (err) {
-      setError("Error generating competitive intelligence");
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  const toggleClasses = (feature: string) =>
-    `px-4 py-2 rounded-xl text-sm font-medium border transition-all ${
-      activeFeature === feature
-        ? "bg-gradient-to-r from-accent to-brand text-white shadow-soft border-transparent"
-        : "bg-white/70 border-brand/20 text-ink/70 hover:text-ink hover:border-brand/40"
-    }`;
+  const available = FEATURES.filter((f) => !f.needsLead || leadId);
 
   return (
-    <div className="space-y-6">
-      <h3 className="text-xl font-semibold text-ink">
-        🤖 Advanced AI Features
-      </h3>
-
-      {/* Feature Selector */}
-      <div className="flex flex-wrap gap-2">
-        {leadId && (
-          <>
-            <button
-              onClick={() => {
-                setActiveFeature("enrich");
-                setResult(null);
-              }}
-              className={toggleClasses("enrich")}
-            >
-              🔍 Enrich Lead
-            </button>
-            <button
-              onClick={() => {
-                setActiveFeature("sequence");
-                setResult(null);
-              }}
-              className={toggleClasses("sequence")}
-            >
-              📧 Email Sequence
-            </button>
-          </>
-        )}
-        <button
-          onClick={() => {
-            setActiveFeature("content");
-            setResult(null);
-          }}
-          className={toggleClasses("content")}
-        >
-          ✍️ Generate Content
-        </button>
-        <button
-          onClick={() => {
-            setActiveFeature("objection");
-            setResult(null);
-          }}
-          className={toggleClasses("objection")}
-        >
-          💬 Handle Objection
-        </button>
-        <button
-          onClick={() => {
-            setActiveFeature("sentiment");
-            setResult(null);
-          }}
-          className={toggleClasses("sentiment")}
-        >
-          😊 Sentiment Analysis
-        </button>
-        <button
-          onClick={() => {
-            setActiveFeature("competitive");
-            setResult(null);
-          }}
-          className={toggleClasses("competitive")}
-        >
-          ⚔️ Competitive Intel
-        </button>
+    <div className="space-y-5">
+      <div>
+        <p className="eyebrow">Assist</p>
+        <h3 className="mt-1 font-display text-lg font-semibold text-ink">
+          Put the model to work
+        </h3>
       </div>
 
-      {/* Feature Forms */}
+      {/* Feature selector */}
+      <div className="flex flex-wrap gap-2">
+        {available.map((feature) => {
+          const isActive = activeFeature === feature.id;
+          return (
+            <button
+              key={feature.id}
+              onClick={() => selectFeature(feature.id)}
+              aria-pressed={isActive}
+              className={`inline-flex items-center gap-2 rounded-lg border px-3 py-2 text-sm font-medium transition-all ${
+                isActive
+                  ? "border-signal bg-signal/10 text-signal-deep"
+                  : "border-line bg-card text-ink-soft hover:border-moss/40 hover:text-ink"
+              }`}
+            >
+              <Icon name={feature.icon} size={15} />
+              {feature.label}
+            </button>
+          );
+        })}
+      </div>
+
+      {/* Forms */}
       {activeFeature === "enrich" && leadId && (
-        <div className="bg-white/85 backdrop-blur rounded-2xl shadow-soft border border-brand/15 p-6">
-          <h4 className="font-semibold text-ink mb-4">Enrich Lead with AI</h4>
-          <Button onClick={handleEnrichLead} disabled={loading}>
-            {loading ? "Enriching..." : "🔍 Enrich Lead"}
-          </Button>
+        <div className="animate-rise-in rounded-xl border border-line bg-card p-5 shadow-soft">
+          <h4 className="text-sm font-semibold text-ink">Enrich this lead</h4>
+          <p className="mt-1 text-sm text-haze">
+            Fill in firmographics and context from what's already on record.
+          </p>
+          <div className="mt-4">
+            <Button onClick={handleEnrichLead} disabled={loading}>
+              <Icon name="sparkle" size={15} />
+              {loading ? "Enriching…" : "Enrich lead"}
+            </Button>
+          </div>
         </div>
       )}
 
       {activeFeature === "content" && (
-        <div className="bg-white/85 backdrop-blur rounded-2xl shadow-soft border border-brand/15 p-6 space-y-4">
-          <h4 className="font-semibold text-ink">Generate Content</h4>
+        <div className="animate-rise-in space-y-4 rounded-xl border border-line bg-card p-5 shadow-soft">
+          <h4 className="text-sm font-semibold text-ink">Write content</h4>
           <div>
-            <label className="block text-sm font-medium text-ink/70 mb-1">
-              Content Type
+            <label className="field-label" htmlFor="content-type">
+              Format
             </label>
             <select
+              id="content-type"
               value={contentType}
               onChange={(e) => setContentType(e.target.value as any)}
-              className="w-full px-3 py-2 border border-brand/25 rounded-xl bg-white/80 focus:outline-none focus:ring-2 focus:ring-accent"
+              className="field-input"
             >
               <option value="email">Email</option>
-              <option value="blog_post">Blog Post</option>
-              <option value="social_media">Social Media</option>
-              <option value="case_study">Case Study</option>
-              <option value="sales_script">Sales Script</option>
+              <option value="blog_post">Blog post</option>
+              <option value="social_media">Social post</option>
+              <option value="case_study">Case study</option>
+              <option value="sales_script">Sales script</option>
             </select>
           </div>
           <div>
-            <label className="block text-sm font-medium text-ink/70 mb-1">
+            <label className="field-label" htmlFor="content-topic">
               Topic
             </label>
             <input
+              id="content-topic"
               type="text"
               value={topic}
               onChange={(e) => setTopic(e.target.value)}
-              placeholder="e.g., How AI improves sales productivity"
-              className="w-full px-3 py-2 border border-brand/25 rounded-xl bg-white/80 focus:outline-none focus:ring-2 focus:ring-accent"
+              placeholder="How automation cuts follow-up time"
+              className="field-input"
             />
           </div>
           <Button onClick={handleGenerateContent} disabled={loading || !topic}>
-            {loading ? "Generating..." : "✍️ Generate"}
+            <Icon name="note" size={15} />
+            {loading ? "Writing…" : "Write it"}
           </Button>
         </div>
       )}
 
       {activeFeature === "sequence" && leadId && (
-        <div className="bg-white/85 backdrop-blur rounded-2xl shadow-soft border border-brand/15 p-6 space-y-4">
-          <h4 className="font-semibold text-ink">Generate Email Sequence</h4>
+        <div className="animate-rise-in space-y-4 rounded-xl border border-line bg-card p-5 shadow-soft">
+          <h4 className="text-sm font-semibold text-ink">Email sequence</h4>
           <div>
-            <label className="block text-sm font-medium text-ink/70 mb-1">
-              Campaign Goal
+            <label className="field-label" htmlFor="campaign-goal">
+              What the sequence should achieve
             </label>
             <input
+              id="campaign-goal"
               type="text"
               value={campaignGoal}
               onChange={(e) => setCampaignGoal(e.target.value)}
-              placeholder="e.g., Book demo meeting"
-              className="w-full px-3 py-2 border border-brand/25 rounded-xl bg-white/80 focus:outline-none focus:ring-2 focus:ring-accent"
+              placeholder="Book a 20-minute demo"
+              className="field-input"
             />
           </div>
-          <div>
-            <label className="block text-sm font-medium text-ink/70 mb-1">
-              Number of Emails
+          <div className="max-w-[10rem]">
+            <label className="field-label" htmlFor="num-emails">
+              How many emails
             </label>
             <input
+              id="num-emails"
               type="number"
               value={numEmails}
-              onChange={(e) => setNumEmails(parseInt(e.target.value))}
+              onChange={(e) => setNumEmails(parseInt(e.target.value) || 3)}
               min={2}
               max={5}
-              className="w-full px-3 py-2 border border-brand/25 rounded-xl bg-white/80 focus:outline-none focus:ring-2 focus:ring-accent"
+              className="field-input tnum"
             />
           </div>
           <Button
             onClick={handleGenerateEmailSequence}
             disabled={loading || !campaignGoal}
           >
-            {loading ? "Generating..." : "📧 Generate Sequence"}
+            <Icon name="campaigns" size={15} />
+            {loading ? "Drafting…" : "Draft sequence"}
           </Button>
         </div>
       )}
 
       {activeFeature === "objection" && (
-        <div className="bg-white/85 backdrop-blur rounded-2xl shadow-soft border border-brand/15 p-6 space-y-4">
-          <h4 className="font-semibold text-ink">Handle Objection</h4>
+        <div className="animate-rise-in space-y-4 rounded-xl border border-line bg-card p-5 shadow-soft">
+          <h4 className="text-sm font-semibold text-ink">Handle an objection</h4>
           <div>
-            <label className="block text-sm font-medium text-ink/70 mb-1">
-              Objection
+            <label className="field-label" htmlFor="objection-text">
+              What they said
             </label>
             <textarea
+              id="objection-text"
               value={objection}
               onChange={(e) => setObjection(e.target.value)}
-              placeholder="e.g., Your price is too high"
-              className="w-full px-3 py-2 border border-brand/25 rounded-xl bg-white/80 focus:outline-none focus:ring-2 focus:ring-accent"
+              placeholder="It's more than we budgeted for this quarter."
               rows={3}
+              className="field-input resize-none"
             />
           </div>
           <Button
             onClick={handleObjectionHandling}
             disabled={loading || !objection}
           >
-            {loading ? "Analyzing..." : "💬 Get Response Strategy"}
+            <Icon name="phone" size={15} />
+            {loading ? "Thinking…" : "Suggest a response"}
           </Button>
         </div>
       )}
 
       {activeFeature === "sentiment" && (
-        <div className="bg-white/85 backdrop-blur rounded-2xl shadow-soft border border-brand/15 p-6 space-y-4">
-          <h4 className="font-semibold text-ink">Analyze Sentiment</h4>
+        <div className="animate-rise-in space-y-4 rounded-xl border border-line bg-card p-5 shadow-soft">
+          <h4 className="text-sm font-semibold text-ink">Read the sentiment</h4>
           <div>
-            <label className="block text-sm font-medium text-ink/70 mb-1">
-              Text to Analyze
+            <label className="field-label" htmlFor="sentiment-text">
+              Paste the message
             </label>
             <textarea
+              id="sentiment-text"
               value={sentimentText}
               onChange={(e) => setSentimentText(e.target.value)}
-              placeholder="Paste email or message here..."
-              className="w-full px-3 py-2 border border-brand/25 rounded-xl bg-white/80 focus:outline-none focus:ring-2 focus:ring-accent"
+              placeholder="Paste an email or a reply here."
               rows={5}
+              className="field-input resize-none"
             />
           </div>
           <Button
             onClick={handleSentimentAnalysis}
             disabled={loading || !sentimentText}
           >
-            {loading ? "Analyzing..." : "😊 Analyze Sentiment"}
+            <Icon name="analytics" size={15} />
+            {loading ? "Reading…" : "Read it"}
           </Button>
         </div>
       )}
 
       {activeFeature === "competitive" && (
-        <div className="bg-white/85 backdrop-blur rounded-2xl shadow-soft border border-brand/15 p-6 space-y-4">
-          <h4 className="font-semibold text-ink">Competitive Intelligence</h4>
-          <div>
-            <label className="block text-sm font-medium text-ink/70 mb-1">
-              Competitor Name
-            </label>
-            <input
-              type="text"
-              value={competitorName}
-              onChange={(e) => setCompetitorName(e.target.value)}
-              placeholder="e.g., Salesforce"
-              className="w-full px-3 py-2 border border-brand/25 rounded-xl bg-white/80 focus:outline-none focus:ring-2 focus:ring-accent"
-            />
-          </div>
-          <div>
-            <label className="block text-sm font-medium text-ink/70 mb-1">
-              Your Product
-            </label>
-            <input
-              type="text"
-              value={yourProduct}
-              onChange={(e) => setYourProduct(e.target.value)}
-              placeholder="e.g., Our CRM Platform"
-              className="w-full px-3 py-2 border border-brand/25 rounded-xl bg-white/80 focus:outline-none focus:ring-2 focus:ring-accent"
-            />
+        <div className="animate-rise-in space-y-4 rounded-xl border border-line bg-card p-5 shadow-soft">
+          <h4 className="text-sm font-semibold text-ink">Battle card</h4>
+          <div className="grid gap-4 sm:grid-cols-2">
+            <div>
+              <label className="field-label" htmlFor="competitor">
+                Competitor
+              </label>
+              <input
+                id="competitor"
+                type="text"
+                value={competitorName}
+                onChange={(e) => setCompetitorName(e.target.value)}
+                placeholder="Salesforce"
+                className="field-input"
+              />
+            </div>
+            <div>
+              <label className="field-label" htmlFor="your-product">
+                What you're selling
+              </label>
+              <input
+                id="your-product"
+                type="text"
+                value={yourProduct}
+                onChange={(e) => setYourProduct(e.target.value)}
+                placeholder="Our CRM platform"
+                className="field-input"
+              />
+            </div>
           </div>
           <Button
             onClick={handleCompetitiveIntel}
             disabled={loading || !competitorName || !yourProduct}
           >
-            {loading ? "Analyzing..." : "⚔️ Generate Battle Card"}
+            <Icon name="target" size={15} />
+            {loading ? "Building…" : "Build battle card"}
           </Button>
         </div>
       )}
 
-      {/* Error Message */}
       {error && (
-        <div className="bg-red-50/80 border border-red-200 rounded-xl p-4 shadow-sm">
-          <p className="text-sm text-red-700">{error}</p>
+        <div className="flex items-start gap-2 rounded-lg border border-signal/30 bg-signal/5 px-4 py-3 text-sm text-signal-deep">
+          <Icon name="alert" size={15} className="mt-0.5 shrink-0" />
+          <span>{error}</span>
         </div>
       )}
 
-      {/* Results */}
       {result && (
-        <div className="bg-white/85 backdrop-blur rounded-2xl shadow-soft border border-brand/15 p-6">
-          <h4 className="font-semibold text-ink mb-4">Results</h4>
-          <pre className="bg-brand-softer/40 border border-brand/20 p-4 rounded-xl overflow-auto max-h-96 text-sm text-ink/80">
-            {JSON.stringify(result, null, 2)}
+        <div className="animate-rise-in rounded-xl border border-line bg-card p-5 shadow-soft">
+          <h4 className="eyebrow">Result</h4>
+          <pre className="mt-3 max-h-96 overflow-auto rounded-lg border border-line bg-brand-softer/30 p-4 font-mono text-xs leading-relaxed text-ink-soft">
+            {typeof result === "string" ? result : JSON.stringify(result, null, 2)}
           </pre>
         </div>
       )}

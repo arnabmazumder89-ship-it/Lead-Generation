@@ -1,432 +1,319 @@
 # Client Acquisition Platform
 
-A complete full-stack system for capturing leads, managing CRM pipeline, automating follow-ups, and analyzing conversions. Features intelligent lead scoring, specialized landing pages, automated high-intent lead workflows, and **AI-powered insights with Google Gemini**.
+A full-stack lead-generation and CRM system: capture and score leads, discover new
+ones from the web, manage a sales pipeline, run AI-assisted outreach, and analyze
+conversions. Backend is FastAPI + SQLAlchemy; frontend is React + Vite + Tailwind;
+AI runs on Google Gemini; automation is webhook-based via n8n.
 
-## ✨ Key Features
+---
 
-### 🤖 AI-Powered Intelligence (NEW!)
-- **Smart Lead Analysis**: AI quality assessment with priority scoring and close probability
-- **Pain Point Analysis**: Automatic categorization and urgency detection
-- **Email Generation**: Context-aware personalized emails (welcome, follow-up, demo)
-- **Next Action Recommendations**: AI-suggested actions with timing and talking points
-- **Powered by Google Gemini**: Advanced language model for intelligent insights
+## Contents
 
-### Lead Management
-- **Smart Lead Scoring**: Automatic 0-100 score based on source quality and company size
-- **High-Intent Detection**: Leads scoring 60+ trigger priority workflows
-- **7-Stage Pipeline**: NEW → CONTACTED → QUALIFIED → DEMO_BOOKED → PILOT → CONVERTED/LOST
-- **Company Size Tracking**: Capture and score based on company employee count
+- [Architecture](#architecture)
+- [Project structure](#project-structure)
+- [Setup](#setup)
+- [Running the app](#running-the-app)
+- [Configuration](#configuration)
+- [API overview](#api-overview)
+- [Features](#features)
+- [Automation (n8n)](#automation-n8n)
+- [Production & scaling](#production--scaling)
+- [Roadmap: web-search lead discovery](#roadmap-web-search-lead-discovery)
+- [Troubleshooting](#troubleshooting)
 
-### Specialized Landing Pages
-- **Sales Follow-ups Landing**: Target sales teams struggling with manual follow-ups
-- **CRM Cleanup Landing**: Target companies with messy, unorganized CRM data
-- **Demo Booking Page**: Dedicated demo scheduling with status tracking
+---
 
-### Advanced Analytics
-- **Conversion by Source**: Track which marketing channels convert best
-- **Lead Score Distribution**: Visualize lead quality and conversion by score range
-- **Time to Conversion**: Average and median sales cycle length
-- **Status Funnel**: Complete visibility into pipeline progression
+## Architecture
 
-### Automation Integration
-- **n8n Webhooks**: Trigger automations on lead creation and high-intent detection
-- **Priority Alerts**: Sales director notified for very high-scoring leads (80+)
-- **Welcome Sequences**: Automated emails based on lead score
-- **CRM Tagging**: Auto-tag high-intent leads for filtering
+| Layer      | Stack                                             |
+| ---------- | ------------------------------------------------- |
+| Frontend   | React + Vite + TypeScript + Tailwind CSS + Recharts |
+| Backend    | FastAPI + SQLAlchemy + Pydantic + JWT auth        |
+| AI         | Google Gemini (`GEMINI_API_KEY`)                  |
+| Database   | SQLite by default, swappable via `DATABASE_URL`   |
+| Automation | n8n (webhooks)                                    |
+| Optional   | Redis (cache/rate-limit), Celery (background jobs) |
 
-## 🏗️ Architecture
+The frontend (port 5173) calls the backend directly at `http://localhost:8000`;
+CORS is configured to allow it.
 
-- **Frontend:** React + Vite + TypeScript + Tailwind CSS
-- **Backend:** FastAPI + SQLAlchemy + JWT Auth
-- **AI:** Google Gemini API for intelligent insights
-- **Automation:** n8n (webhook-based)
-- **Database:** SQLite (swappable via DATABASE_URL)
-- **Charts:** Recharts for analytics visualization
+---
 
-## 📁 Project Structure
+## Project structure
 
 ```
-client-acquisition-platform/
+Lead-Generation-System/
 ├── backend/
 │   ├── app/
-│   │   ├── api/           # API route handlers
-│   │   ├── core/          # Config, security, dependencies
-│   │   ├── database/      # DB session and initialization
-│   │   ├── models/        # SQLAlchemy models
-│   │   ├── schemas/       # Pydantic schemas
-│   │   ├── services/      # Business logic
-│   │   └── integrations/  # n8n webhook integration
+│   │   ├── api/            # Route handlers (auth, leads, analytics, ai, platforms, scrapers…)
+│   │   ├── core/           # Config, security, cache, rate limiting, Celery
+│   │   ├── database/       # DB session & initialization
+│   │   ├── models/         # SQLAlchemy models
+│   │   ├── schemas/        # Pydantic schemas
+│   │   ├── services/       # Business logic (web search, scraping, analytics, AI)
+│   │   ├── integrations/   # Apollo, Proxycurl/LinkedIn, Google, n8n
+│   │   └── tasks/          # Celery background tasks
+│   ├── migrations/         # Standalone migration scripts
 │   ├── requirements.txt
-│   └── .env.example
+│   └── .env                # Local config (created on first setup)
 ├── frontend/
-│   ├── src/
-│   │   ├── components/    # Reusable UI components
-│   │   ├── pages/         # Page components
-│   │   ├── services/      # API client services
-│   │   ├── hooks/         # React hooks
-│   │   └── types/         # TypeScript types
-│   ├── package.json
-│   └── vite.config.ts
-└── automation/
-    └── workflows/         # n8n workflow templates
+│   └── src/
+│       ├── components/     # Reusable UI (Sidebar, Button, TierMeter, StatReadout, Icon…)
+│       ├── pages/          # Route pages
+│       ├── services/       # API clients (axios)
+│       ├── hooks/          # React Query hooks
+│       └── types/          # TypeScript types
+└── automation/workflows/   # n8n workflow templates
 ```
 
-## 🚀 Quick Start
+---
 
-### Prerequisites
+## Setup
 
-- Python 3.10+
-- Node.js 18+
-- n8n instance (optional for automation)
-
-### Backend Setup
-
-1. **Navigate to backend directory:**
-   ```bash
-   cd backend
-   ```
-
-2. **Create virtual environment:**
-   ```bash
-   python -m venv venv
-   venv\Scripts\activate  # Windows
-   # source venv/bin/activate  # macOS/Linux
-   ```
-
-3. **Install dependencies:**
-   ```bash
-   pip install -r requirements.txt
-   ```
-
-4. **Create environment file:**
-   ```bash
-   copy .env.example .env  # Windows
-   # cp .env.example .env  # macOS/Linux
-   ```
-
-5. **Edit `.env` and set required values:**
-   ```
-   DATABASE_URL=sqlite:///./app.db
-   JWT_SECRET=your-secret-key-here-change-in-production
-   N8N_WEBHOOK_URL=https://your-n8n-instance/webhook/lead
-   GEMINI_API_KEY=your-gemini-api-key-here  # Get from https://makersuite.google.com/app/apikey
-   ```
-
-6. **Run the backend:**
-   ```bash
-   uvicorn app.main:app --reload --host 0.0.0.0 --port 8000
-   ```
-
-Backend will be available at `http://localhost:8000`
-
-### Quick Start: AI Features
-
-To enable AI-powered insights:
-
-1. **Get Gemini API Key:** Visit [Google AI Studio](https://makersuite.google.com/app/apikey)
-2. **Add to `.env`:** `GEMINI_API_KEY=your-key-here`
-3. **Restart backend**
-4. **See full guide:** Check `QUICKSTART_AI.md` for detailed setup
-
-### Frontend Setup
-
-1. **Navigate to frontend directory:**
-   ```bash
-   cd frontend
-   ```
-
-2. **Install dependencies:**
-   ```bash
-   npm install
-   ```
-
-3. **Run the development server:**
-   ```bash
-   npm run dev
-   ```
-
-Frontend will be available at `http://localhost:5173`
-
-### n8n Setup (Optional)
-
-1. **Install and run n8n:**
-   ```bash
-   npx n8n
-   ```
-
-2. **Import workflows:**
-   - Go to n8n UI (usually `http://localhost:5678`)
-   - Navigate to Workflows → Import from File
-   - Import workflows from `automation/workflows/`
-   - Activate each workflow
-
-3. **Update webhook URL:**
-   - Copy the webhook URL from n8n
-   - Update `N8N_WEBHOOK_URL` in `backend/.env`
-
-## 📋 Execution Order
-
-Follow these steps to start the system:
-
-1. ✅ **Start Backend** - Run FastAPI server
-2. ✅ **Initialize Database** - Automatic on first run
-3. ⚙️ **Import n8n Workflows** - Import and activate workflows
-4. ✅ **Start Frontend** - Run Vite dev server
-5. 🧪 **Create Test Lead** - Test the system
-6. ✅ **Verify Automation** - Check n8n logs
-
-## 🔑 Default Credentials
-
-The system creates two default users on first run:
-
-- **Admin:** `admin@example.com` / `admin123`
-- **Sales:** `sales@example.com` / `sales123`
-
-## 📡 API Endpoints
-
-### Authentication
-- `POST /auth/login` - Login with email/password
-
-### Leads
-- `POST /leads` - Create new lead (triggers n8n webhook)
-- `GET /leads` - Get all leads
-- `GET /leads/{id}` - Get specific lead
-- `PUT /leads/{id}` - Update lead status/assignment
-- `DELETE /leads/{id}` - Delete lead
-
-### Analytics
-- `GET /analytics/overview` - Get conversion metrics and charts
-
-### Users
-- `GET /users/me` - Get current user
-- `GET /users` - Get all users (admin only)
-- `POST /users` - Create user (admin only)
-
-### AI Features
-- `GET /ai/status` - Check if AI features are enabled
-- `POST /ai/analyze-lead` - Analyze lead quality with AI
-- `POST /ai/analyze-pain-point` - Categorize and analyze pain points
-- `POST /ai/generate-email` - Generate personalized emails
-- `POST /ai/suggest-action` - Get next action recommendations
-
-**See `AI_FEATURES.md` for complete AI API documentation**
-
-## 🗄️ Database Schema
-
-### User
-- `id` - Primary key
-- `name` - User full name
-- `email` - Unique email address
-- `password_hash` - Hashed password
-- `role` - admin or sales
-- `created_at` - Timestamp
-
-### Lead
-- `id` - Primary key
-- `name` - Lead name
-- `email` - Unique email
-- `phone` - Contact number
-- `source` - Lead source (website, referral, etc.)
-- `status` - NEW|CONTACTED|QUALIFIED|CONVERTED|LOST
-- `assigned_to` - Foreign key to User
-- `created_at` - Timestamp
-
-### Activity
-- `id` - Primary key
-- `lead_id` - Foreign key to Lead
-- `action` - Activity description
-- `performed_by` - Foreign key to User
-- `timestamp` - When action occurred
-
-## 🤖 Automation Events
-
-### lead_created
-**Triggered:** When POST /leads creates a new lead
-
-**Payload:**
-```json
-{
-  "event": "lead_created",
-  "lead_id": 1,
-  "name": "John Doe",
-  "email": "john@example.com",
-  "phone": "+1234567890",
-  "source": "website"
-}
-```
-
-**Expected Actions:**
-- Send welcome email to lead
-- Notify sales team
-- Schedule 24-hour follow-up
-
-## 🔄 Database Migration
-
-The system uses SQLite by default but supports any database via `DATABASE_URL`:
-
-**PostgreSQL:**
-```
-DATABASE_URL=postgresql://user:password@localhost/dbname
-```
-
-**MySQL:**
-```
-DATABASE_URL=mysql://user:password@localhost/dbname
-```
-
-Just update `DATABASE_URL` in `.env` - no code changes needed!
-
-## 🧪 Testing
-
-### Create a Test Lead
-
-1. Open frontend at `http://localhost:5173`
-2. Login with admin credentials
-3. Navigate to "Leads" page
-4. Click "Create Lead"
-5. Fill in the form and submit
-6. Check n8n logs to verify webhook triggered
-
-### Verify API
-
-```bash
-# Login
-curl -X POST http://localhost:8000/auth/login \
-  -H "Content-Type: application/json" \
-  -d '{"email":"admin@example.com","password":"admin123"}'
-
-# Create Lead
-curl -X POST http://localhost:8000/leads \
-  -H "Content-Type: application/json" \
-  -H "Authorization: Bearer YOUR_TOKEN" \
-  -d '{
-    "name": "Test Lead",
-    "email": "test@example.com",
-    "phone": "1234567890",
-    "source": "website"
-  }'
-```
-
-## 📊 Features
-
-### Frontend
-- ✅ Landing page with feature showcase
-- ✅ Login with JWT authentication
-- ✅ Dashboard with lead statistics
-- ✅ Lead management (CRUD operations)
-- ✅ Analytics with charts (conversion rate, time series)
-- ✅ Responsive design with Tailwind CSS
-- ✅ Protected routes
+**Prerequisites:** Python 3.10+ (repo currently runs 3.14), Node 18+. There is a
+single virtual environment: `backend/.venv`.
 
 ### Backend
-- ✅ FastAPI with async support
-- ✅ JWT authentication
-- ✅ SQLAlchemy ORM
-- ✅ Pydantic validation
-- ✅ Database-agnostic (swappable via DATABASE_URL)
-- ✅ n8n webhook integration
-- ✅ CORS configuration
-- ✅ Auto database initialization
 
-### Automation
-- ✅ Welcome email on lead creation
-- ✅ Sales team notifications
-- ✅ Automatic follow-up scheduling
-- ✅ Lead conversion workflows
-
-## 🛠️ Development
-
-### Backend Development
-```bash
+```powershell
 cd backend
-uvicorn app.main:app --reload
+py -3 -m venv .venv                 # only if backend\.venv is missing
+.\.venv\Scripts\Activate.ps1
+pip install -r requirements.txt
 ```
 
-### Frontend Development
-```bash
+`backend/.env` ships with working local defaults (SQLite + a dev JWT secret). The
+database (`app.db`) is created automatically on first start, seeding two default
+users. Add API keys to `.env` to unlock AI and web-search features — see
+[Configuration](#configuration).
+
+### Frontend
+
+```powershell
+cd frontend
+npm install
+```
+
+---
+
+## Running the app
+
+Start the backend first, then the frontend, in two terminals.
+
+**Terminal 1 — backend**
+
+```powershell
+cd backend
+.\.venv\Scripts\Activate.ps1
+$env:PYTHONIOENCODING = "utf-8"     # required on Windows — console logs use emoji
+uvicorn app.main:app --reload --port 8000
+```
+
+**Terminal 2 — frontend**
+
+```powershell
 cd frontend
 npm run dev
 ```
 
-### Build for Production
+Open **http://localhost:5173** and sign in:
 
-**Backend:**
-```bash
-pip install -r requirements.txt
-uvicorn app.main:app --host 0.0.0.0 --port 8000
-```
+| Role  | Email             | Password |
+| ----- | ----------------- | -------- |
+| Admin | admin@example.com | admin123 |
+| Sales | sales@example.com | sales123 |
 
-**Frontend:**
-```bash
-npm run build
-npm run preview
-```
-
-## 📝 API Contracts
-
-All API endpoints match the specification exactly:
-
-- **POST /auth/login** - Input: `email, password` → Output: `access_token, refresh_token`
-- **POST /leads** - Input: `name, email, phone, source` → Side Effect: trigger n8n webhook
-- **GET /leads** - Output: `list_of_leads`
-- **PUT /leads/{id}** - Input: `status, assigned_to, notes`
-- **GET /analytics/overview** - Output: `conversion_rate, lead_counts, time_series`
-
-## 🔐 Security
-
-- JWT token-based authentication
-- Password hashing with bcrypt
-- Protected API routes
-- CORS configuration
-- Role-based access (admin/sales)
-
-## 📦 Dependencies
-
-### Backend
-- fastapi - Web framework
-- uvicorn - ASGI server
-- sqlalchemy - ORM
-- pydantic - Data validation
-- python-jose - JWT handling
-- passlib - Password hashing
-- httpx - Async HTTP client
-- google-generativeai - Gemini AI SDK
-
-### Frontend
-- react - UI framework
-- react-router-dom - Routing
-- axios - HTTP client
-- recharts - Charts/analytics
-- tailwindcss - Styling
-
-## 📚 Documentation
-
-- **[Quick Start AI Guide](QUICKSTART_AI.md)** - Get AI features running in 3 steps
-- **[AI Features Documentation](AI_FEATURES.md)** - Complete AI API reference
-- **Test AI Integration:** Run `python test_ai.py` to verify setup
-
-## 🤝 Contributing
-
-This is a production-ready template. Customize as needed:
-
-1. Update branding and styling
-2. Add email service integration (SendGrid, etc.)
-3. Configure n8n workflows with real services
-4. Add more analytics features
-5. Implement advanced CRM features
-
-## 📄 License
-
-MIT License - Feel free to use for your projects!
-
-## 🆘 Support
-
-For issues or questions:
-1. Check the execution order
-2. Verify environment variables
-3. Check backend/frontend logs
-4. Verify n8n webhook URL is correct
+Other URLs: API root `http://localhost:8000` · Swagger `http://localhost:8000/docs`
+· Health `http://localhost:8000/health`. Stop either process with **Ctrl+C**.
 
 ---
 
-**Built with ❤️ following the JSON specification exactly**
+## Configuration
+
+All settings live in `backend/.env`. Only two are required to boot:
+
+```env
+DATABASE_URL=sqlite:///./app.db
+JWT_SECRET=change-me
+N8N_WEBHOOK_URL=http://localhost:5678/webhook/lead   # placeholder is fine if unused
+```
+
+Optional integrations (each feature stays disabled until its key is set):
+
+```env
+# AI (lead analysis, email generation, AI search)
+AI_PROVIDER=gemini
+GEMINI_API_KEY=                 # https://makersuite.google.com/app/apikey
+
+# Web-search lead discovery
+GOOGLE_API_KEY=                 # https://console.cloud.google.com/apis/credentials
+GOOGLE_SEARCH_ENGINE_ID=        # https://programmablesearchengine.google.com/
+
+# Enrichment / import platforms
+APOLLO_API_KEY=                 # https://apollo.io → Settings → API
+PROXYCURL_API_KEY=              # https://nubela.co/proxycurl  (LinkedIn data)
+RAPIDAPI_KEY=                   # https://rapidapi.com/hub  (Yelp business search)
+
+# Optional infra (see Production & scaling)
+REDIS_HOST=localhost
+CELERY_BROKER_URL=redis://localhost:6379/1
+# DATABASE_URL=postgresql://user:pass@localhost/dbname
+```
+
+Switching databases needs no code changes — just set `DATABASE_URL` (PostgreSQL,
+MySQL, etc.).
+
+---
+
+## API overview
+
+Routes are served at the root (no `/api` prefix). Full interactive reference at
+`/docs`.
+
+| Method | Path                          | Purpose                              |
+| ------ | ----------------------------- | ------------------------------------ |
+| POST   | `/auth/login`                 | Log in → access + refresh tokens     |
+| GET    | `/leads`                      | List leads                           |
+| POST   | `/leads`                      | Create lead (fires n8n webhook)      |
+| GET/PUT/DELETE | `/leads/{id}`         | Read / update / delete a lead        |
+| POST   | `/leads/import/bulk`          | Bulk import with dedup + batch id    |
+| GET    | `/analytics/overview`         | Conversion rate, counts, time series |
+| POST   | `/ai/analyze-lead`            | AI lead quality assessment           |
+| POST   | `/ai/search-leads`            | Natural-language lead search         |
+| POST   | `/ai/find-web-leads`          | Discover new companies from the web  |
+| POST   | `/platforms/google/search`    | Google Custom Search import          |
+
+Authenticated requests send `Authorization: Bearer <access_token>`.
+
+---
+
+## Features
+
+**Lead management** — 0–100 scoring by source and company size; high-intent
+detection (60+); 7-stage pipeline (`NEW → CONTACTED → QUALIFIED → DEMO_BOOKED →
+PILOT → CONVERTED/LOST`); per-lead activity timeline.
+
+**AI (Gemini)** — lead quality analysis, pain-point categorization, personalized
+email generation, next-action recommendations, natural-language lead search, and
+advanced tools (email sequences, objection handling, competitive intel).
+
+**Lead discovery & import** — web search (Google Custom Search + scraping),
+platform integrations (Apollo, Proxycurl/LinkedIn, Yellow Pages, Google Maps,
+GitHub, Reddit, and job/freelance feeds), CSV bulk import with deduplication by
+email/`source_id` and batch tracking.
+
+**Web scrapers** — build reusable CSS-selector scrapers per site, run them (with
+optional pagination), and auto-import results as leads.
+
+**Analytics** — conversion by source, lead-score distribution, conversion by
+score range, leads over time, and pipeline-stage breakdown (Recharts).
+
+**Multi-tenant** — tenant model with subscription plans, role-based access
+(Owner/Admin/Member/Viewer), per-tenant data isolation, and AI usage quotas.
+
+---
+
+## Automation (n8n)
+
+Templates live in `automation/workflows/`. Import them via n8n
+(**Workflows → Import from File**), activate, then set `N8N_WEBHOOK_URL` in
+`backend/.env` to the webhook URL n8n gives you.
+
+| Workflow             | Trigger                        | Actions                                        |
+| -------------------- | ------------------------------ | ---------------------------------------------- |
+| `lead_created`       | Webhook on lead creation       | Welcome email, notify sales, schedule follow-up |
+| `lead_follow_up`     | Scheduled (every 24h)          | Send follow-ups, update status                 |
+| `lead_converted`     | Webhook on status → CONVERTED  | Customer welcome, notify team, sync CRM        |
+
+`lead_created` payload:
+
+```json
+{ "event": "lead_created", "lead_id": 1, "name": "John Doe",
+  "email": "john@example.com", "phone": "+1234567890", "source": "website" }
+```
+
+Function nodes ship with placeholder logic — wire them to real services (SendGrid,
+Slack, your CRM, Telegram) as needed. Telegram is a free, simple choice for reply
+notifications: create a bot via **@BotFather**, get your chat id from
+**@userinfobot**, and configure the Telegram node with the bot token + chat id.
+
+---
+
+## Production & scaling
+
+The backend includes optional high-scale features, all configured via `.env`:
+
+- **Rate limiting** (`app/core/rate_limit.py`) — Redis-backed, per-endpoint limits.
+- **Caching** (`app/core/cache.py`) — Redis with automatic in-memory fallback, TTL,
+  and pattern invalidation.
+- **Background tasks** (Celery, `app/tasks/`) — scraper runs, AI processing, bulk
+  enrichment, periodic cleanup.
+- **GZip compression**, **Prometheus metrics** (`/metrics`), **health** (`/health`).
+- **Database indexes** — `python migrations/add_performance_indexes.py`.
+
+Running with the full stack:
+
+```powershell
+# 1) Redis (Docker)
+docker run -d -p 6379:6379 redis:latest
+
+# 2) Celery worker
+cd backend; .\.venv\Scripts\Activate.ps1
+celery -A app.core.celery_app worker --loglevel=info --pool=solo
+
+# 3) FastAPI (multiple workers)
+uvicorn app.main:app --host 0.0.0.0 --port 8000 --workers 4
+```
+
+For higher scale: switch to PostgreSQL via `DATABASE_URL`, add a Redis cluster,
+run multiple FastAPI instances behind a load balancer, and serve static assets
+from a CDN.
+
+---
+
+## Roadmap: web-search lead discovery
+
+A planned redesign turns web search from "find a domain, scrape any email" into a
+tiered pipeline that returns named decision-makers.
+
+**Pipeline:** build targeted queries with Gemini → discover candidate domains via
+Google Custom Search (paginated, deduped) → qualify each domain for fit with Gemini
+→ enrich to a named contact, trying **Apollo → Hunter.io → website scrape** in
+order → verify the email.
+
+**Result tiers** (no qualified company is ever dropped):
+
+| Tier | Contains                                      | Source                   |
+| ---- | --------------------------------------------- | ------------------------ |
+| A    | Named person + title + verified email         | Apollo / Hunter          |
+| B    | Named person or role email, verified          | Hunter / scrape + verify |
+| C    | Qualified company + best-effort scraped email | Website scrape           |
+
+Every stage degrades gracefully (missing key or API error falls through to the next
+option), so a run always returns a usable, mixed-tier batch. Each lead stores its
+`quality_tier` for sorting and prioritization.
+
+---
+
+## Troubleshooting
+
+- **`UnicodeEncodeError` on startup** — set `$env:PYTHONIOENCODING = "utf-8"` before
+  running uvicorn (Windows console can't encode the emoji in log output).
+- **SQLAlchemy `TypingOnly` assertion** — stale dependency for your Python version.
+  Run `pip install -r requirements.txt` (needs SQLAlchemy ≥ 2.0.41).
+- **`uvicorn` not recognized** — the venv isn't active. Run
+  `.\.venv\Scripts\Activate.ps1`, or call `.\.venv\Scripts\uvicorn.exe …` directly.
+- **Activation blocked** — run once per terminal:
+  `Set-ExecutionPolicy -Scope Process Bypass`, then activate again.
+- **Frontend can't reach the API** — confirm the backend is up on port 8000.
+- **Database errors** — delete `backend/app.db` and restart; it's recreated with the
+  default users.
+- **AI features disabled** — set `GEMINI_API_KEY` in `.env` and restart; verify at
+  `http://localhost:8000/ai/status`.
+- **Port 5173 in use** — stop the other process or run `npm run dev -- --port 5174`.
+
+---
+
+## License
+
+MIT.

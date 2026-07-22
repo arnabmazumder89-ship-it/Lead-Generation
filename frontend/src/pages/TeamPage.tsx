@@ -2,8 +2,21 @@ import React, { useState } from "react";
 import { Sidebar } from "../components/Sidebar";
 import { Button } from "../components/Button";
 import { Modal } from "../components/Modal";
+import { Icon } from "../components/Icon";
 import { useTenantMembers } from "../hooks/useTenantQuery";
 import { tenantService } from "../services/tenantService";
+
+// Roles read as a ladder of authority, so they take the system's own
+// hierarchy of colour: vermilion for the owner, moss for admins, quiet
+// grey for everyone else.
+const ROLE_STYLES: Record<string, string> = {
+  OWNER: "bg-signal/15 text-signal-deep",
+  ADMIN: "bg-moss/15 text-moss",
+  MEMBER: "bg-brand-softer text-ink-soft",
+};
+
+const roleStyle = (role: string) =>
+  ROLE_STYLES[role.toUpperCase()] ?? ROLE_STYLES.MEMBER;
 
 export const TeamPage: React.FC = () => {
   const { data: members = [], isLoading, refetch } = useTenantMembers();
@@ -11,27 +24,29 @@ export const TeamPage: React.FC = () => {
   const [inviteEmail, setInviteEmail] = useState("");
   const [inviteRole, setInviteRole] = useState<string>("member");
   const [inviting, setInviting] = useState(false);
+  const [inviteError, setInviteError] = useState<string | null>(null);
 
   const handleInvite = async () => {
     if (!inviteEmail.trim()) return;
 
     setInviting(true);
+    setInviteError(null);
     try {
       await tenantService.inviteUser(inviteEmail, inviteRole as any);
       setInviteEmail("");
       setShowInviteModal(false);
       refetch();
-    } catch (error) {
-      console.error("Failed to invite user:", error);
+    } catch (error: any) {
+      setInviteError(
+        error?.message || "That invitation didn't send. Check the address."
+      );
     } finally {
       setInviting(false);
     }
   };
 
   const handleRemoveMember = async (userId: number, userName: string) => {
-    if (
-      !confirm(`Are you sure you want to remove ${userName} from the team?`)
-    ) {
+    if (!confirm(`Remove ${userName} from the team?`)) {
       return;
     }
 
@@ -43,117 +58,115 @@ export const TeamPage: React.FC = () => {
     }
   };
 
-  const getRoleBadgeColor = (role: string) => {
-    switch (role.toUpperCase()) {
-      case "OWNER":
-        return "bg-purple-100 text-purple-700";
-      case "ADMIN":
-        return "bg-blue-100 text-blue-700";
-      case "MEMBER":
-        return "bg-green-100 text-green-700";
-      default:
-        return "bg-gray-100 text-gray-700";
-    }
-  };
+  const th =
+    "px-6 py-3 text-left font-mono text-[11px] font-semibold uppercase tracking-widest text-haze";
 
   return (
-    <div className="flex min-h-screen bg-surface">
+    <div className="flex min-h-screen bg-canvas">
       <Sidebar />
-      <div className="flex-1 p-4 lg:p-10 space-y-6 max-w-full overflow-x-hidden">
-        {/* Header */}
-        <div className="flex justify-between items-start">
+      <main className="max-w-full flex-1 overflow-x-hidden px-5 py-8 lg:px-10">
+        <header className="flex flex-wrap items-end justify-between gap-4">
           <div>
-            <h1 className="text-3xl font-semibold text-ink">Team Members</h1>
-            <p className="text-ink/70 mt-2">
-              Manage team members, roles, and permissions
+            <p className="eyebrow">Team</p>
+            <h1 className="mt-2 font-display text-3xl font-semibold tracking-tight text-ink">
+              Who can work the pipeline
+            </h1>
+            <p className="mt-1 text-sm text-haze">
+              Invite teammates and set what each one can do.
             </p>
           </div>
           <Button onClick={() => setShowInviteModal(true)}>
-            + Invite Member
+            <Icon name="plus" size={16} />
+            Invite member
           </Button>
-        </div>
+        </header>
 
-        {/* Members List */}
-        <div className="bg-white/90 backdrop-blur rounded-2xl shadow-card border border-brand/15 overflow-hidden">
+        <section className="mt-8 animate-rise-in overflow-hidden rounded-xl border border-line bg-card shadow-card">
           {isLoading ? (
-            <div className="p-8 text-center text-ink/60">
-              Loading members...
+            <div className="flex flex-col items-center gap-3 py-16 text-haze">
+              <span className="h-6 w-6 animate-spin rounded-full border-2 border-line border-t-signal" />
+              <span className="font-mono text-xs uppercase tracking-widest">
+                Loading team…
+              </span>
             </div>
           ) : members.length === 0 ? (
-            <div className="p-8 text-center text-ink/60">
-              No team members yet. Invite your first member!
+            <div className="flex flex-col items-center gap-2 px-6 py-16 text-center">
+              <Icon name="team" size={26} className="text-haze" />
+              <p className="text-sm font-medium text-ink">
+                You're the only one here
+              </p>
+              <p className="max-w-xs text-sm text-haze">
+                Invite a teammate to share the pipeline with them.
+              </p>
             </div>
           ) : (
             <div className="overflow-x-auto">
-              <table className="min-w-full divide-y divide-brand/15">
-                <thead className="bg-brand-softer/60">
-                  <tr>
-                    <th className="px-6 py-3 text-left text-xs font-semibold text-ink/70 uppercase tracking-wide">
-                      Name
-                    </th>
-                    <th className="px-6 py-3 text-left text-xs font-semibold text-ink/70 uppercase tracking-wide">
-                      Email
-                    </th>
-                    <th className="px-6 py-3 text-left text-xs font-semibold text-ink/70 uppercase tracking-wide">
-                      Role
-                    </th>
-                    <th className="px-6 py-3 text-left text-xs font-semibold text-ink/70 uppercase tracking-wide">
-                      Status
-                    </th>
-                    <th className="px-6 py-3 text-left text-xs font-semibold text-ink/70 uppercase tracking-wide">
-                      Joined
-                    </th>
-                    <th className="px-6 py-3 text-left text-xs font-semibold text-ink/70 uppercase tracking-wide">
-                      Actions
+              <table className="min-w-full">
+                <thead>
+                  <tr className="border-b border-line bg-brand-softer/40">
+                    <th className={th}>Name</th>
+                    <th className={th}>Email</th>
+                    <th className={th}>Role</th>
+                    <th className={th}>Status</th>
+                    <th className={th}>Joined</th>
+                    <th className={`${th} text-right`}>
+                      <span className="sr-only">Actions</span>
                     </th>
                   </tr>
                 </thead>
-                <tbody className="bg-white/80 divide-y divide-brand/10">
+                <tbody className="divide-y divide-line">
                   {members.map((member: any) => (
                     <tr
                       key={member.id}
-                      className="hover:bg-brand-softer/40 transition-colors"
+                      className="transition-colors hover:bg-brand-softer/30"
                     >
-                      <td className="px-6 py-4 whitespace-nowrap">
-                        <div className="font-medium text-ink">
-                          {member.name}
+                      <td className="whitespace-nowrap px-6 py-4">
+                        <div className="flex items-center gap-3">
+                          <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-brand-softer font-display text-sm font-semibold text-moss">
+                            {member.name?.charAt(0)?.toUpperCase() || "?"}
+                          </span>
+                          <span className="text-sm font-semibold text-ink">
+                            {member.name}
+                          </span>
                         </div>
                       </td>
-                      <td className="px-6 py-4 whitespace-nowrap text-ink/70">
+                      <td className="whitespace-nowrap px-6 py-4 font-mono text-xs text-haze">
                         {member.email}
                       </td>
-                      <td className="px-6 py-4 whitespace-nowrap">
+                      <td className="whitespace-nowrap px-6 py-4">
                         <span
-                          className={`px-2 py-1 text-xs font-medium rounded ${getRoleBadgeColor(
+                          className={`rounded px-1.5 py-0.5 font-mono text-[11px] font-semibold uppercase tracking-widest ${roleStyle(
                             member.role
                           )}`}
                         >
                           {member.role}
                         </span>
                       </td>
-                      <td className="px-6 py-4 whitespace-nowrap">
-                        <span
-                          className={`px-2 py-1 text-xs font-medium rounded ${
-                            member.is_active
-                              ? "bg-green-100 text-green-700"
-                              : "bg-gray-100 text-gray-700"
-                          }`}
-                        >
+                      <td className="whitespace-nowrap px-6 py-4">
+                        <span className="inline-flex items-center gap-2 font-mono text-[11px] uppercase tracking-widest text-ink-soft">
+                          <span
+                            className="h-1.5 w-1.5 rounded-full"
+                            style={{
+                              background: member.is_active
+                                ? "#4C7A5B"
+                                : "#B4BBB6",
+                            }}
+                          />
                           {member.is_active ? "Active" : "Inactive"}
                         </span>
                       </td>
-                      <td className="px-6 py-4 whitespace-nowrap text-sm text-ink/70">
+                      <td className="whitespace-nowrap px-6 py-4 font-mono text-xs tnum text-haze">
                         {member.created_at
                           ? new Date(member.created_at).toLocaleDateString()
-                          : "N/A"}
+                          : "—"}
                       </td>
-                      <td className="px-6 py-4 whitespace-nowrap">
+                      <td className="whitespace-nowrap px-6 py-4 text-right">
                         {member.role !== "OWNER" && (
                           <button
                             onClick={() =>
                               handleRemoveMember(member.id, member.name)
                             }
-                            className="text-red-600 hover:text-red-800 text-sm font-medium"
+                            className="font-mono text-[11px] uppercase tracking-wider text-haze transition hover:text-signal-deep"
                           >
                             Remove
                           </button>
@@ -165,43 +178,55 @@ export const TeamPage: React.FC = () => {
               </table>
             </div>
           )}
-        </div>
+        </section>
 
-        {/* Invite Modal */}
         <Modal
           isOpen={showInviteModal}
           onClose={() => setShowInviteModal(false)}
-          title="Invite Team Member"
+          eyebrow="Team"
+          title="Invite a teammate"
+          size="sm"
+          height="short"
         >
-          <div className="space-y-4">
+          <div className="space-y-5">
+            {inviteError && (
+              <div className="rounded-lg border border-signal/30 bg-signal/5 px-4 py-3 text-sm text-signal-deep">
+                {inviteError}
+              </div>
+            )}
             <div>
-              <label className="block text-sm font-medium text-ink/70 mb-2">
-                Email Address
+              <label className="field-label" htmlFor="invite-email">
+                Email address
               </label>
               <input
+                id="invite-email"
                 type="email"
                 value={inviteEmail}
                 onChange={(e) => setInviteEmail(e.target.value)}
-                placeholder="team@example.com"
-                className="w-full px-4 py-2 border border-brand/30 rounded-lg focus:outline-none focus:ring-2 focus:ring-accent"
+                placeholder="teammate@acme.com"
+                className="field-input"
               />
             </div>
             <div>
-              <label className="block text-sm font-medium text-ink/70 mb-2">
+              <label className="field-label" htmlFor="invite-role">
                 Role
               </label>
               <select
+                id="invite-role"
                 value={inviteRole}
                 onChange={(e) => setInviteRole(e.target.value)}
-                className="w-full px-4 py-2 border border-brand/30 rounded-lg focus:outline-none focus:ring-2 focus:ring-accent"
+                className="field-input"
               >
-                <option value="member">Member</option>
-                <option value="admin">Admin</option>
+                <option value="member">Member — works leads</option>
+                <option value="admin">Admin — also manages the team</option>
               </select>
             </div>
-            <div className="flex gap-2 pt-4">
-              <Button onClick={handleInvite} disabled={inviting}>
-                {inviting ? "Sending..." : "Send Invitation"}
+            <div className="flex gap-3 border-t border-line pt-5">
+              <Button
+                onClick={handleInvite}
+                disabled={inviting || !inviteEmail.trim()}
+              >
+                {inviting ? "Sending…" : "Send invitation"}
               </Button>
               <Button
                 variant="secondary"
@@ -212,7 +237,7 @@ export const TeamPage: React.FC = () => {
             </div>
           </div>
         </Modal>
-      </div>
+      </main>
     </div>
   );
 };

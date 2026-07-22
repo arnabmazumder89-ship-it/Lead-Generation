@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from "react";
 import { Modal } from "./Modal";
 import { Button } from "./Button";
+import { Icon } from "./Icon";
 import { Scraper, ScraperCreate } from "../types/Scraper";
 import { useCreateScraper, useUpdateScraper } from "../hooks/useScraperQuery";
 import { scraperService } from "../services/scraperService";
@@ -36,6 +37,8 @@ export const ScraperBuilderModal: React.FC<ScraperBuilderModalProps> = ({
 
   const [testing, setTesting] = useState(false);
   const [testResult, setTestResult] = useState<any>(null);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     if (scraper) {
@@ -83,21 +86,25 @@ export const ScraperBuilderModal: React.FC<ScraperBuilderModalProps> = ({
     setSelectorFields(updated);
   };
 
-  const handleTestSelectors = async () => {
-    if (!formData.target_url) {
-      alert("Please enter a target URL first");
-      return;
-    }
-
-    const selectors = selectorFields.reduce((acc, { field, selector }) => {
+  const collectSelectors = () =>
+    selectorFields.reduce((acc, { field, selector }) => {
       if (field && selector) {
         acc[field] = selector;
       }
       return acc;
     }, {} as Record<string, string>);
 
+  const handleTestSelectors = async () => {
+    setError(null);
+
+    if (!formData.target_url) {
+      setError("Add a target URL before testing.");
+      return;
+    }
+
+    const selectors = collectSelectors();
     if (Object.keys(selectors).length === 0) {
-      alert("Please add at least one selector");
+      setError("Add at least one field and selector before testing.");
       return;
     }
 
@@ -110,10 +117,12 @@ export const ScraperBuilderModal: React.FC<ScraperBuilderModalProps> = ({
         selectors,
       });
       setTestResult(result);
-    } catch (error: any) {
+    } catch (err: any) {
       setTestResult({
         success: false,
-        message: error.response?.data?.detail || "Test failed",
+        message:
+          err.response?.data?.detail ||
+          "The test didn't run. Check the URL and try again.",
       });
     } finally {
       setTesting(false);
@@ -121,17 +130,12 @@ export const ScraperBuilderModal: React.FC<ScraperBuilderModalProps> = ({
   };
 
   const handleSubmit = async () => {
-    // Convert selector fields to object
-    const selectors = selectorFields.reduce((acc, { field, selector }) => {
-      if (field && selector) {
-        acc[field] = selector;
-      }
-      return acc;
-    }, {} as Record<string, string>);
+    setError(null);
+    setSaving(true);
 
     const data: ScraperCreate = {
       ...formData,
-      selectors,
+      selectors: collectSelectors(),
     };
 
     try {
@@ -141,8 +145,10 @@ export const ScraperBuilderModal: React.FC<ScraperBuilderModalProps> = ({
         await createScraper.mutateAsync(data);
       }
       onClose();
-    } catch (error: any) {
-      alert(error.response?.data?.detail || "Failed to save scraper");
+    } catch (err: any) {
+      setError(err.response?.data?.detail || "The scraper couldn't be saved.");
+    } finally {
+      setSaving(false);
     }
   };
 
@@ -150,68 +156,88 @@ export const ScraperBuilderModal: React.FC<ScraperBuilderModalProps> = ({
     <Modal
       isOpen={true}
       onClose={onClose}
-      title={scraper ? "Edit Scraper" : "New Scraper"}
+      eyebrow="Scrapers"
+      title={scraper ? "Edit scraper" : "New scraper"}
+      size="lg"
+      height="tall"
     >
-      <div className="space-y-6 max-h-[70vh] overflow-y-auto px-1">
-        {/* Basic Info */}
-        <div>
-          <label className="block text-sm font-medium text-gray-700 mb-1">
-            Scraper Name
-          </label>
-          <input
-            type="text"
-            value={formData.name}
-            onChange={(e) => setFormData({ ...formData, name: e.target.value })}
-            placeholder="e.g., Apollo People Scraper"
-            className="w-full px-3 py-2 border border-gray-300 rounded-md focus:ring-2 focus:ring-blue-500"
-          />
+      <div className="space-y-6">
+        {error && (
+          <div className="flex items-start gap-2 rounded-lg border border-signal/30 bg-signal/5 px-3 py-2.5 text-sm text-signal-deep">
+            <Icon name="alert" size={15} className="mt-0.5 shrink-0" />
+            <span>{error}</span>
+          </div>
+        )}
+
+        <div className="grid gap-5 sm:grid-cols-2">
+          <div>
+            <label className="field-label" htmlFor="scraper-name">
+              Name
+            </label>
+            <input
+              id="scraper-name"
+              type="text"
+              value={formData.name}
+              onChange={(e) =>
+                setFormData({ ...formData, name: e.target.value })
+              }
+              placeholder="Apollo people scraper"
+              className="field-input"
+            />
+          </div>
+
+          <div>
+            <label className="field-label" htmlFor="scraper-url">
+              Target URL
+            </label>
+            <input
+              id="scraper-url"
+              type="url"
+              value={formData.target_url}
+              onChange={(e) =>
+                setFormData({ ...formData, target_url: e.target.value })
+              }
+              placeholder="https://example.com/people"
+              className="field-input font-mono text-xs"
+            />
+          </div>
         </div>
 
         <div>
-          <label className="block text-sm font-medium text-gray-700 mb-1">
-            Description (Optional)
+          <label className="field-label" htmlFor="scraper-description">
+            Description — optional
           </label>
           <textarea
+            id="scraper-description"
             value={formData.description}
             onChange={(e) =>
               setFormData({ ...formData, description: e.target.value })
             }
-            placeholder="What does this scraper do?"
+            placeholder="What this scraper pulls, and from where."
             rows={2}
-            className="w-full px-3 py-2 border border-gray-300 rounded-md focus:ring-2 focus:ring-blue-500"
+            className="field-input resize-none"
           />
         </div>
 
-        <div>
-          <label className="block text-sm font-medium text-gray-700 mb-1">
-            Target URL
-          </label>
-          <input
-            type="url"
-            value={formData.target_url}
-            onChange={(e) =>
-              setFormData({ ...formData, target_url: e.target.value })
-            }
-            placeholder="https://example.com/people"
-            className="w-full px-3 py-2 border border-gray-300 rounded-md focus:ring-2 focus:ring-blue-500"
-          />
-        </div>
-
-        {/* CSS Selectors */}
-        <div>
-          <div className="flex items-center justify-between mb-2">
-            <label className="block text-sm font-medium text-gray-700">
-              CSS Selectors
-            </label>
+        {/* Selectors */}
+        <div className="rounded-lg border border-line bg-brand-softer/30 p-4">
+          <div className="flex items-center justify-between gap-3">
+            <div>
+              <h3 className="eyebrow">Field map</h3>
+              <p className="mt-1 text-xs text-haze">
+                Pair each lead field with the CSS selector that holds it.
+              </p>
+            </div>
             <button
               onClick={handleAddField}
-              className="text-sm text-blue-600 hover:text-blue-700"
+              className="inline-flex shrink-0 items-center gap-1.5 font-mono text-[11px] uppercase tracking-wider text-signal transition hover:text-signal-deep"
             >
-              + Add Field
+              <Icon name="plus" size={13} />
+              Add field
             </button>
           </div>
 
-          <div className="space-y-2 bg-gray-50 p-3 rounded-md">
+          <div className="mt-4 space-y-2">
             {selectorFields.map((field, index) => (
               <div key={index} className="flex gap-2">
                 <input
@@ -220,8 +246,9 @@ export const ScraperBuilderModal: React.FC<ScraperBuilderModalProps> = ({
                   onChange={(e) =>
                     handleFieldChange(index, "field", e.target.value)
                   }
-                  placeholder="Field (e.g., name, email)"
-                  className="w-1/3 px-3 py-2 border border-gray-300 rounded-md text-sm"
+                  placeholder="name"
+                  aria-label={`Field ${index + 1} name`}
+                  className="field-input w-1/3 bg-card"
                 />
                 <input
                   type="text"
@@ -229,26 +256,27 @@ export const ScraperBuilderModal: React.FC<ScraperBuilderModalProps> = ({
                   onChange={(e) =>
                     handleFieldChange(index, "selector", e.target.value)
                   }
-                  placeholder="CSS Selector (e.g., .person-name)"
-                  className="flex-1 px-3 py-2 border border-gray-300 rounded-md text-sm font-mono"
+                  placeholder=".person-name"
+                  aria-label={`Field ${index + 1} selector`}
+                  className="field-input flex-1 bg-card font-mono text-xs"
                 />
                 <button
                   onClick={() => handleRemoveField(index)}
-                  className="px-3 py-2 text-red-600 hover:bg-red-50 rounded-md"
+                  aria-label={`Remove field ${index + 1}`}
+                  className="flex h-[42px] w-10 shrink-0 items-center justify-center rounded-lg border border-line bg-card text-haze transition hover:border-signal/40 hover:text-signal-deep"
                 >
-                  🗑️
+                  <Icon name="trash" size={15} />
                 </button>
               </div>
             ))}
           </div>
 
-          <div className="mt-2 text-xs text-gray-600">
-            💡 Tip: Use browser DevTools to inspect elements and copy CSS
-            selectors
-          </div>
+          <p className="mt-3 text-xs text-haze">
+            Inspect the page in your browser's DevTools and copy the selector.
+          </p>
         </div>
 
-        {/* Test Button */}
+        {/* Test */}
         <div>
           <Button
             onClick={handleTestSelectors}
@@ -256,39 +284,59 @@ export const ScraperBuilderModal: React.FC<ScraperBuilderModalProps> = ({
             variant="secondary"
             className="w-full"
           >
-            {testing ? "Testing..." : "🧪 Test Selectors"}
+            {testing ? (
+              <>
+                <span className="h-4 w-4 animate-spin rounded-full border-2 border-line border-t-signal" />
+                Testing…
+              </>
+            ) : (
+              <>
+                <Icon name="play" size={15} />
+                Test selectors
+              </>
+            )}
           </Button>
 
           {testResult && (
             <div
-              className={`mt-3 p-4 rounded-md ${
+              className={`mt-3 animate-rise-in rounded-lg border p-4 ${
                 testResult.success
-                  ? "bg-green-50 border border-green-200"
-                  : "bg-red-50 border border-red-200"
+                  ? "border-moss/30 bg-moss/10"
+                  : "border-signal/30 bg-signal/5"
               }`}
             >
-              <div
-                className={`font-medium mb-2 ${
-                  testResult.success ? "text-green-900" : "text-red-900"
-                }`}
-              >
-                {testResult.message}
+              <div className="flex items-start gap-2">
+                <Icon
+                  name={testResult.success ? "check" : "alert"}
+                  size={15}
+                  className={`mt-0.5 shrink-0 ${
+                    testResult.success ? "text-moss" : "text-signal-deep"
+                  }`}
+                />
+                <span
+                  className={`text-sm font-medium ${
+                    testResult.success ? "text-moss" : "text-signal-deep"
+                  }`}
+                >
+                  {testResult.message}
+                </span>
               </div>
+
               {testResult.success && testResult.preview && (
-                <div className="text-sm space-y-2">
-                  <div className="font-medium text-gray-700">
-                    Preview (first 3 results):
+                <div className="mt-3">
+                  <p className="eyebrow">First 3 rows</p>
+                  <div className="mt-2 space-y-2">
+                    {testResult.preview
+                      .slice(0, 3)
+                      .map((item: any, i: number) => (
+                        <pre
+                          key={i}
+                          className="overflow-x-auto rounded border border-line bg-card p-2.5 font-mono text-[11px] text-ink-soft"
+                        >
+                          {JSON.stringify(item, null, 2)}
+                        </pre>
+                      ))}
                   </div>
-                  {testResult.preview
-                    .slice(0, 3)
-                    .map((item: any, i: number) => (
-                      <div
-                        key={i}
-                        className="bg-white p-2 rounded border text-xs"
-                      >
-                        {JSON.stringify(item, null, 2)}
-                      </div>
-                    ))}
                 </div>
               )}
             </div>
@@ -296,8 +344,8 @@ export const ScraperBuilderModal: React.FC<ScraperBuilderModalProps> = ({
         </div>
 
         {/* Pagination */}
-        <div className="border-t pt-4">
-          <label className="flex items-center gap-2 mb-3">
+        <div className="border-t border-line pt-5">
+          <label className="flex cursor-pointer items-center gap-2.5">
             <input
               type="checkbox"
               checked={formData.pagination_enabled}
@@ -307,20 +355,21 @@ export const ScraperBuilderModal: React.FC<ScraperBuilderModalProps> = ({
                   pagination_enabled: e.target.checked,
                 })
               }
-              className="rounded"
+              className="h-4 w-4 rounded border-line accent-signal"
             />
-            <span className="text-sm font-medium text-gray-700">
-              Enable Pagination
+            <span className="text-sm font-medium text-ink">
+              Follow pagination
             </span>
           </label>
 
           {formData.pagination_enabled && (
-            <div className="space-y-3 ml-6">
+            <div className="ml-7 mt-4 grid gap-4 sm:grid-cols-2">
               <div>
-                <label className="block text-sm text-gray-700 mb-1">
-                  Next Page Selector
+                <label className="field-label" htmlFor="pagination-selector">
+                  Next-page selector
                 </label>
                 <input
+                  id="pagination-selector"
                   type="text"
                   value={formData.pagination_selector}
                   onChange={(e) =>
@@ -330,75 +379,81 @@ export const ScraperBuilderModal: React.FC<ScraperBuilderModalProps> = ({
                     })
                   }
                   placeholder=".next-page"
-                  className="w-full px-3 py-2 border border-gray-300 rounded-md text-sm"
+                  className="field-input font-mono text-xs"
                 />
               </div>
 
               <div>
-                <label className="block text-sm text-gray-700 mb-1">
-                  Max Pages
+                <label className="field-label" htmlFor="max-pages">
+                  Max pages
                 </label>
                 <input
+                  id="max-pages"
                   type="number"
                   value={formData.max_pages}
                   onChange={(e) =>
                     setFormData({
                       ...formData,
-                      max_pages: parseInt(e.target.value),
+                      max_pages: parseInt(e.target.value) || 1,
                     })
                   }
                   min={1}
                   max={100}
-                  className="w-32 px-3 py-2 border border-gray-300 rounded-md text-sm"
+                  className="field-input tnum"
                 />
               </div>
             </div>
           )}
         </div>
 
-        {/* Import Settings */}
-        <div className="border-t pt-4">
-          <label className="flex items-center gap-2 mb-3">
+        {/* Import */}
+        <div className="border-t border-line pt-5">
+          <label className="flex cursor-pointer items-center gap-2.5">
             <input
               type="checkbox"
               checked={formData.auto_import}
               onChange={(e) =>
                 setFormData({ ...formData, auto_import: e.target.checked })
               }
-              className="rounded"
+              className="h-4 w-4 rounded border-line accent-signal"
             />
-            <span className="text-sm font-medium text-gray-700">
-              Auto-import results as leads
+            <span className="text-sm font-medium text-ink">
+              Import results as leads automatically
             </span>
           </label>
 
           {formData.auto_import && (
-            <div className="ml-6">
-              <label className="block text-sm text-gray-700 mb-1">
-                Lead Source Tag
+            <div className="ml-7 mt-4 max-w-xs">
+              <label className="field-label" htmlFor="lead-source">
+                Tag them with source
               </label>
               <input
+                id="lead-source"
                 type="text"
                 value={formData.lead_source}
                 onChange={(e) =>
                   setFormData({ ...formData, lead_source: e.target.value })
                 }
                 placeholder="web_scraper"
-                className="w-64 px-3 py-2 border border-gray-300 rounded-md text-sm"
+                className="field-input font-mono text-xs"
               />
             </div>
           )}
         </div>
-      </div>
 
-      {/* Actions */}
-      <div className="flex justify-end gap-3 mt-6 pt-4 border-t">
-        <Button variant="secondary" onClick={onClose}>
-          Cancel
-        </Button>
-        <Button onClick={handleSubmit}>
-          {scraper ? "Update Scraper" : "Create Scraper"}
-        </Button>
+        {/* Actions */}
+        <div className="flex justify-end gap-3 border-t border-line pt-5">
+          <Button variant="secondary" onClick={onClose}>
+            Cancel
+          </Button>
+          <Button onClick={handleSubmit} disabled={saving || !formData.name}>
+            {saving
+              ? "Saving…"
+              : scraper
+              ? "Save changes"
+              : "Create scraper"}
+          </Button>
+        </div>
       </div>
     </Modal>
   );

@@ -1,4 +1,5 @@
 import React from "react";
+import { Icon } from "./Icon";
 import { useLeads } from "../hooks/useLeadsQuery";
 
 interface ImportBatch {
@@ -46,37 +47,47 @@ export const ImportHistoryPanel: React.FC = () => {
   );
 
   return (
-    <div className="bg-white/90 backdrop-blur rounded-2xl shadow-card border border-brand/15 p-6">
-      <h2 className="text-xl font-semibold text-ink mb-4">Import History</h2>
+    <section className="animate-rise-in rounded-xl border border-line bg-card p-6 shadow-soft">
+      <h2 className="font-display text-lg font-semibold text-ink">
+        Import history
+      </h2>
+      <p className="eyebrow mt-0.5">bulk loads, newest first</p>
+
       {batches.length === 0 ? (
-        <p className="text-ink/60 text-center py-8">No bulk imports yet</p>
+        <div className="flex flex-col items-center gap-2 py-12 text-center">
+          <Icon name="import" size={24} className="text-haze" />
+          <p className="text-sm font-medium text-ink">No bulk imports yet</p>
+          <p className="max-w-xs text-sm text-haze">
+            Import a CSV from the Leads screen and each batch shows up here.
+          </p>
+        </div>
       ) : (
-        <div className="space-y-3">
+        <ul className="mt-5 space-y-3">
           {batches.map((batch) => (
-            <div
+            <li
               key={batch.import_batch_id}
-              className="border border-brand/20 rounded-lg p-4 hover:bg-brand-softer/30 transition-colors"
+              className="rounded-lg border border-line p-4 transition-colors hover:bg-brand-softer/30"
             >
-              <div className="flex justify-between items-start mb-2">
-                <div>
-                  <h3 className="font-semibold text-ink">
-                    {batch.source.replace("_", " ").toUpperCase()}
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <div className="min-w-0">
+                  <h3 className="text-sm font-semibold capitalize text-ink">
+                    {batch.source.replace(/_/g, " ")}
                   </h3>
-                  <p className="text-sm text-ink/60">
-                    Batch ID: {batch.import_batch_id}
+                  <p className="mt-0.5 truncate font-mono text-[11px] text-haze">
+                    {batch.import_batch_id}
                   </p>
                 </div>
-                <span className="px-3 py-1 bg-accent/20 text-accent rounded-lg text-sm font-medium">
+                <span className="shrink-0 rounded bg-signal/15 px-2 py-0.5 font-mono text-[11px] font-semibold uppercase tracking-widest tnum text-signal-deep">
                   {batch.total_leads} leads
                 </span>
               </div>
-              <div className="text-xs text-ink/70">
-                Imported: {new Date(batch.latest_import).toLocaleString()}
-              </div>
-            </div>
+              <p className="mt-3 font-mono text-[11px] uppercase tracking-wider tnum text-haze">
+                {new Date(batch.latest_import).toLocaleString()}
+              </p>
+            </li>
           ))}
-        </div>
+        </ul>
       )}
-    </div>
+    </section>
   );
 };

@@ -2,12 +2,37 @@ import React from "react";
 import { useParams, useNavigate } from "react-router-dom";
 import { Sidebar } from "../components/Sidebar";
 import { Button } from "../components/Button";
+import { Icon } from "../components/Icon";
+import { TierMeter, scoreToTier, TIER_INFO } from "../components/TierMeter";
 import { ActivityTimeline } from "../components/ActivityTimeline";
 import { AIInsightsPanel } from "../components/AIInsightsPanel";
 import { useLeads, useUpdateLead, useDeleteLead } from "../hooks/useLeadsQuery";
 import { useLeadActivities } from "../hooks/useActivityQuery";
 import { useUsers } from "../hooks/useUserQuery";
 import { LeadStatus } from "../types/Lead";
+
+const STATUSES: { value: LeadStatus; label: string }[] = [
+  { value: "NEW", label: "New" },
+  { value: "CONTACTED", label: "Contacted" },
+  { value: "QUALIFIED", label: "Qualified" },
+  { value: "DEMO_BOOKED", label: "Demo booked" },
+  { value: "PILOT", label: "Pilot" },
+  { value: "CONVERTED", label: "Converted" },
+  { value: "LOST", label: "Lost" },
+];
+
+// A read-only detail cell: mono label over the value, so the record scans
+// like a spec sheet rather than a paragraph.
+const Field: React.FC<{
+  label: string;
+  children: React.ReactNode;
+  className?: string;
+}> = ({ label, children, className = "" }) => (
+  <div className={className}>
+    <p className="eyebrow">{label}</p>
+    <div className="mt-1.5 text-sm text-ink">{children}</div>
+  </div>
+);
 
 export const LeadDetailPage: React.FC = () => {
   const { id } = useParams<{ id: string }>();
@@ -25,16 +50,22 @@ export const LeadDetailPage: React.FC = () => {
 
   if (!lead) {
     return (
-      <div className="flex min-h-screen bg-surface">
+      <div className="flex min-h-screen bg-canvas">
         <Sidebar />
-        <div className="flex-1 p-10 flex items-center justify-center">
-          <div className="text-center">
-            <h2 className="text-2xl font-semibold text-ink mb-2">
-              Lead Not Found
+        <main className="flex flex-1 items-center justify-center px-5 py-8">
+          <div className="max-w-sm text-center">
+            <Icon name="search" size={26} className="mx-auto text-haze" />
+            <h2 className="mt-3 font-display text-2xl font-semibold text-ink">
+              No lead with that ID
             </h2>
-            <Button onClick={() => navigate("/leads")}>Back to Leads</Button>
+            <p className="mt-1 text-sm text-haze">
+              It may have been deleted, or the link is out of date.
+            </p>
+            <div className="mt-5 flex justify-center">
+              <Button onClick={() => navigate("/leads")}>Back to leads</Button>
+            </div>
           </div>
-        </div>
+        </main>
       </div>
     );
   }
@@ -51,126 +82,129 @@ export const LeadDetailPage: React.FC = () => {
   };
 
   const handleDelete = async () => {
-    if (confirm("Are you sure you want to delete this lead?")) {
+    if (confirm(`Delete ${lead.name}? This can't be undone.`)) {
       await deleteLead.mutateAsync(leadId);
       navigate("/leads");
     }
   };
 
-  const scoreColor =
-    lead.lead_score >= 80
-      ? "text-green-600"
-      : lead.lead_score >= 60
-      ? "text-yellow-600"
-      : "text-red-600";
+  const tier = scoreToTier(lead.lead_score);
 
   return (
-    <div className="flex min-h-screen bg-surface">
+    <div className="flex min-h-screen bg-canvas">
       <Sidebar />
-      <div className="flex-1 p-4 lg:p-10 space-y-6 max-w-full overflow-x-hidden">
+      <main className="max-w-full flex-1 overflow-x-hidden px-5 py-8 lg:px-10">
         {/* Header */}
-        <div className="flex justify-between items-start">
-          <div>
-            <div className="flex items-center gap-3 mb-2">
-              <button
-                onClick={() => navigate("/leads")}
-                className="text-ink/60 hover:text-ink"
-              >
-                ← Back
-              </button>
-              <h1 className="text-3xl font-semibold text-ink">{lead.name}</h1>
-            </div>
-            <p className="text-ink/70">{lead.email}</p>
+        <header className="flex flex-wrap items-start justify-between gap-4">
+          <div className="min-w-0">
+            <button
+              onClick={() => navigate("/leads")}
+              className="inline-flex items-center gap-1.5 font-mono text-[11px] uppercase tracking-widest text-haze transition hover:text-signal"
+            >
+              <Icon name="chevron-left" size={13} />
+              All leads
+            </button>
+            <h1 className="mt-2 truncate font-display text-3xl font-semibold tracking-tight text-ink">
+              {lead.name}
+            </h1>
+            <p className="mt-1 font-mono text-sm text-haze">{lead.email}</p>
           </div>
-          <div className="flex gap-2">
-            <Button variant="secondary" onClick={handleDelete}>
-              Delete Lead
-            </Button>
-          </div>
-        </div>
+          <Button variant="danger" onClick={handleDelete}>
+            Delete lead
+          </Button>
+        </header>
 
-        {/* Main Content Grid */}
-        <div className="grid lg:grid-cols-3 gap-6">
-          {/* Left Column - Lead Details */}
-          <div className="lg:col-span-2 space-y-6">
-            {/* Basic Information */}
-            <div className="bg-white/90 backdrop-blur rounded-2xl shadow-card border border-brand/15 p-6">
-              <h2 className="text-xl font-semibold text-ink mb-4">
-                Lead Information
+        <div className="mt-8 grid gap-6 lg:grid-cols-3">
+          <div className="space-y-6 lg:col-span-2">
+            {/* Signal strength — the one loud moment on this screen. */}
+            <section className="animate-rise-in overflow-hidden rounded-xl border border-line bg-card shadow-soft">
+              <div className="flex flex-wrap items-center justify-between gap-4 px-6 py-5">
+                <div>
+                  <p className="eyebrow">Signal strength</p>
+                  <div className="mt-2 flex items-baseline gap-3">
+                    <span
+                      className="font-display text-5xl font-semibold tnum"
+                      style={{ color: TIER_INFO[tier].color }}
+                    >
+                      {lead.lead_score}
+                    </span>
+                    <span className="font-mono text-xs uppercase tracking-widest text-haze">
+                      / 100 · {TIER_INFO[tier].label}
+                    </span>
+                  </div>
+                </div>
+                <TierMeter tier={tier} size="md" animate />
+              </div>
+              <div className="h-1.5 w-full bg-brand-softer">
+                <div
+                  className="h-full transition-all duration-700"
+                  style={{
+                    width: `${Math.min(100, Math.max(0, lead.lead_score))}%`,
+                    background: TIER_INFO[tier].color,
+                  }}
+                />
+              </div>
+            </section>
+
+            {/* Record */}
+            <section className="animate-rise-in rounded-xl border border-line bg-card p-6 shadow-soft">
+              <h2 className="font-display text-lg font-semibold text-ink">
+                Lead record
               </h2>
-              <div className="grid md:grid-cols-2 gap-4">
+
+              <div className="mt-5 grid gap-5 md:grid-cols-2">
+                <Field label="Phone">
+                  {lead.phone || <span className="text-haze">Not provided</span>}
+                </Field>
+                <Field label="Source">
+                  <span className="capitalize">
+                    {lead.source.replace(/_/g, " ")}
+                  </span>
+                </Field>
+                <Field label="Company size">
+                  {lead.company_size || (
+                    <span className="text-haze">Unknown</span>
+                  )}
+                </Field>
+                <Field label="Created">
+                  {new Date(lead.created_at).toLocaleString()}
+                </Field>
+
                 <div>
-                  <label className="text-sm font-medium text-ink/60">
-                    Name
-                  </label>
-                  <p className="text-ink mt-1">{lead.name}</p>
-                </div>
-                <div>
-                  <label className="text-sm font-medium text-ink/60">
-                    Email
-                  </label>
-                  <p className="text-ink mt-1">{lead.email}</p>
-                </div>
-                <div>
-                  <label className="text-sm font-medium text-ink/60">
-                    Phone
-                  </label>
-                  <p className="text-ink mt-1">{lead.phone}</p>
-                </div>
-                <div>
-                  <label className="text-sm font-medium text-ink/60">
-                    Source
-                  </label>
-                  <p className="text-ink mt-1 capitalize">
-                    {lead.source.replace("_", " ")}
-                  </p>
-                </div>
-                <div>
-                  <label className="text-sm font-medium text-ink/60">
-                    Company Size
-                  </label>
-                  <p className="text-ink mt-1">{lead.company_size || "N/A"}</p>
-                </div>
-                <div>
-                  <label className="text-sm font-medium text-ink/60">
-                    Lead Score
-                  </label>
-                  <p className={`text-2xl font-bold mt-1 ${scoreColor}`}>
-                    {lead.lead_score}
-                  </p>
-                </div>
-                <div>
-                  <label className="text-sm font-medium text-ink/60">
+                  <label className="field-label" htmlFor="lead-status">
                     Status
                   </label>
                   <select
+                    id="lead-status"
                     value={lead.status}
                     onChange={(e) =>
                       handleStatusChange(e.target.value as LeadStatus)
                     }
-                    className="mt-1 w-full px-3 py-2 border border-brand/30 rounded-lg focus:outline-none focus:ring-2 focus:ring-accent"
+                    disabled={updateLead.isPending}
+                    className="field-input"
                   >
-                    <option value="NEW">New</option>
-                    <option value="CONTACTED">Contacted</option>
-                    <option value="QUALIFIED">Qualified</option>
-                    <option value="DEMO_BOOKED">Demo Booked</option>
-                    <option value="PILOT">Pilot</option>
-                    <option value="CONVERTED">Converted</option>
-                    <option value="LOST">Lost</option>
+                    {STATUSES.map((s) => (
+                      <option key={s.value} value={s.value}>
+                        {s.label}
+                      </option>
+                    ))}
                   </select>
                 </div>
+
                 <div>
-                  <label className="text-sm font-medium text-ink/60">
-                    Assigned To
+                  <label className="field-label" htmlFor="lead-owner">
+                    Assigned to
                   </label>
                   <select
+                    id="lead-owner"
                     value={lead.assigned_to || ""}
                     onChange={(e) =>
                       handleAssignmentChange(
                         e.target.value ? parseInt(e.target.value) : null
                       )
                     }
-                    className="mt-1 w-full px-3 py-2 border border-brand/30 rounded-lg focus:outline-none focus:ring-2 focus:ring-accent"
+                    disabled={updateLead.isPending}
+                    className="field-input"
                   >
                     <option value="">Unassigned</option>
                     {users.map((user) => (
@@ -180,33 +214,29 @@ export const LeadDetailPage: React.FC = () => {
                     ))}
                   </select>
                 </div>
-                <div className="md:col-span-2">
-                  <label className="text-sm font-medium text-ink/60">
-                    Created
-                  </label>
-                  <p className="text-ink mt-1">
-                    {new Date(lead.created_at).toLocaleString()}
-                  </p>
-                </div>
               </div>
-            </div>
+            </section>
 
-            {/* Activity Timeline */}
-            <div className="bg-white/90 backdrop-blur rounded-2xl shadow-card border border-brand/15 p-6">
+            {/* Activity */}
+            <section className="animate-rise-in rounded-xl border border-line bg-card p-6 shadow-soft">
               {activitiesLoading ? (
-                <p className="text-ink/60">Loading activities...</p>
+                <div className="flex items-center gap-3 text-haze">
+                  <span className="h-4 w-4 animate-spin rounded-full border-2 border-line border-t-signal" />
+                  <span className="font-mono text-xs uppercase tracking-widest">
+                    Loading activity…
+                  </span>
+                </div>
               ) : (
                 <ActivityTimeline leadId={leadId} activities={activities} />
               )}
-            </div>
+            </section>
           </div>
 
-          {/* Right Column - AI Insights */}
-          <div>
+          <div className="animate-rise-in">
             <AIInsightsPanel leadId={leadId} leadName={lead.name} />
           </div>
         </div>
-      </div>
+      </main>
     </div>
   );
 };

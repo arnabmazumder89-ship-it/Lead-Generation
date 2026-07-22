@@ -1,38 +1,28 @@
 import React, { useState, useEffect } from "react";
 import { Sidebar } from "../components/Sidebar";
+import { StatReadout } from "../components/StatReadout";
 import { analyticsService } from "../services/analyticsService";
 import { AnalyticsOverview } from "../types/Analytics";
 import {
-  LineChart,
-  Line,
+  Area,
+  AreaChart,
   XAxis,
   YAxis,
   CartesianGrid,
   Tooltip,
-  Legend,
   ResponsiveContainer,
-  PieChart,
-  Pie,
-  Cell,
   BarChart,
   Bar,
+  LabelList,
 } from "recharts";
 
-const COLORS = [
-  "#96A78D",
-  "#B6CEB4",
-  "#709B88",
-  "#D9E9CF",
-  "#2F3C2C",
-  "#8FB9A2",
-  "#E2E8DD",
-];
-
-const tooltipStyle = {
-  borderRadius: 12,
-  borderColor: "#D9E9CF",
-  backgroundColor: "#ffffff",
-};
+// Validated chart hues (dataviz six-checks pass vs. #EC5B29, light mode):
+//   green = volume / counts,  signal = conversion / outcome.
+const VIZ_GREEN = "#1F9D6B";
+const SIGNAL = "#EC5B29";
+const GRID = "#EAE5DC";
+const AXIS = "#8A9691";
+const monoTick = { fill: AXIS, fontSize: 11, fontFamily: "JetBrains Mono" };
 
 interface ConversionBySource {
   source: string;
@@ -40,19 +30,81 @@ interface ConversionBySource {
   converted: number;
   conversion_rate: number;
 }
-
 interface LeadScoreDistribution {
   score_range: string;
   count: number;
   converted: number;
   conversion_rate: number;
 }
-
 interface TimeToConversion {
   average_days: number;
   median_days: number;
   total_conversions: number;
 }
+
+const STATUS_ORDER = [
+  "NEW",
+  "CONTACTED",
+  "QUALIFIED",
+  "DEMO_BOOKED",
+  "PILOT",
+  "CONVERTED",
+  "LOST",
+];
+const prettyStatus = (s: string) =>
+  s.charAt(0) + s.slice(1).toLowerCase().replace("_", " ");
+
+// Shared tooltip — white card, hairline border, mono readout with a color chip.
+const ChartTooltip: React.FC<any> = ({ active, payload, label, unit }) => {
+  if (!active || !payload?.length) return null;
+  return (
+    <div className="rounded-lg border border-line bg-card px-3 py-2 shadow-card">
+      {label !== undefined && (
+        <p className="mb-1 font-mono text-[10px] uppercase tracking-widest text-haze">
+          {label}
+        </p>
+      )}
+      {payload.map((p: any) => (
+        <div key={p.dataKey} className="flex items-center gap-2">
+          <span
+            className="h-2.5 w-2.5 rounded-sm"
+            style={{ background: p.color || p.fill }}
+          />
+          <span className="text-sm font-medium text-ink">
+            {p.name}:{" "}
+            <span className="font-mono font-semibold tnum">
+              {p.value}
+              {unit || ""}
+            </span>
+          </span>
+        </div>
+      ))}
+    </div>
+  );
+};
+
+const ChartFrame: React.FC<{
+  title: string;
+  hint?: string;
+  children: React.ReactNode;
+  className?: string;
+}> = ({ title, hint, children, className = "" }) => (
+  <section
+    className={`animate-rise-in rounded-xl border border-line bg-card p-6 shadow-soft ${className}`}
+  >
+    <div className="mb-5">
+      <h2 className="font-display text-lg font-semibold tracking-tight text-ink">
+        {title}
+      </h2>
+      {hint && (
+        <p className="mt-0.5 font-mono text-[11px] uppercase tracking-wider text-haze">
+          {hint}
+        </p>
+      )}
+    </div>
+    {children}
+  </section>
+);
 
 export const AnalyticsPage: React.FC = () => {
   const [analytics, setAnalytics] = useState<AnalyticsOverview | null>(null);
@@ -78,13 +130,12 @@ export const AnalyticsPage: React.FC = () => {
         analyticsService.getLeadScoreDistribution(),
         analyticsService.getTimeToConversion(),
       ]);
-
       setAnalytics(overview);
       setConversionBySource(bySource);
       setScoreDistribution(distribution);
       setTimeToConversion(timeData);
     } catch (error) {
-      // Error will be shown via UI state
+      // Surfaced via UI state below.
     } finally {
       setLoading(false);
     }
@@ -92,10 +143,13 @@ export const AnalyticsPage: React.FC = () => {
 
   if (loading) {
     return (
-      <div className="flex min-h-screen bg-surface">
+      <div className="flex min-h-screen bg-canvas">
         <Sidebar />
-        <div className="flex-1 p-10 flex items-center justify-center">
-          <div className="text-xl text-ink/60">Loading analytics...</div>
+        <div className="flex flex-1 flex-col items-center justify-center gap-3 text-haze">
+          <span className="h-6 w-6 animate-spin rounded-full border-2 border-line border-t-signal" />
+          <span className="font-mono text-xs uppercase tracking-widest">
+            Loading analytics…
+          </span>
         </div>
       </div>
     );
@@ -103,153 +157,156 @@ export const AnalyticsPage: React.FC = () => {
 
   if (!analytics) {
     return (
-      <div className="flex min-h-screen bg-surface">
+      <div className="flex min-h-screen bg-canvas">
         <Sidebar />
-        <div className="flex-1 p-10 flex items-center justify-center">
-          <div className="bg-red-50 border border-red-200 text-red-700 px-6 py-4 rounded-xl shadow-sm">
-            Failed to load analytics
+        <div className="flex-1 p-10">
+          <div className="rounded-lg border border-signal/25 bg-signal/[0.06] px-4 py-3 text-signal-deep">
+            Couldn't load analytics. Refresh to try again.
           </div>
         </div>
       </div>
     );
   }
 
-  const pieData = Object.entries(analytics.lead_counts).map(
-    ([name, value]) => ({
-      name,
-      value,
-    })
+  const totalLeads = Object.values(analytics.lead_counts).reduce(
+    (a, b) => a + b,
+    0
   );
+  const statusData = STATUS_ORDER.filter(
+    (s) => analytics.lead_counts[s] !== undefined
+  ).map((s) => ({ status: prettyStatus(s), count: analytics.lead_counts[s] }));
 
   return (
-    <div className="flex min-h-screen bg-surface">
+    <div className="flex min-h-screen bg-canvas">
       <Sidebar />
-      <div className="flex-1 p-4 lg:p-10 space-y-8 max-w-full overflow-x-hidden">
-        <div className="space-y-2">
-          <h1 className="text-3xl font-semibold text-ink">
-            Analytics Dashboard
-          </h1>
-          <p className="text-ink/70">
-            Track performance, identify conversion bottlenecks, and celebrate
-            wins with a clear visual summary.
+      <main className="max-w-full flex-1 overflow-x-hidden px-5 py-8 lg:px-10">
+        <header>
+          <p className="font-mono text-[11px] uppercase tracking-widest text-haze">
+            Analytics
           </p>
-        </div>
+          <h1 className="mt-2 font-display text-3xl font-semibold tracking-tight text-ink">
+            Performance
+          </h1>
+          <p className="mt-2 max-w-xl text-sm text-ink-soft">
+            Where leads convert, where they stall, and how quickly they close.
+          </p>
+        </header>
 
-        <div className="grid md:grid-cols-2 lg:grid-cols-4 gap-6">
-          <div className="bg-white/85 backdrop-blur rounded-2xl shadow-soft border border-brand/15 p-6">
-            <h3 className="text-sm font-medium text-ink/60 uppercase tracking-wide">
-              Conversion Rate
-            </h3>
-            <p className="text-4xl font-semibold text-accent mt-2">
-              {analytics.conversion_rate}%
-            </p>
-          </div>
-
-          <div className="bg-white/85 backdrop-blur rounded-2xl shadow-soft border border-brand/15 p-6">
-            <h3 className="text-sm font-medium text-ink/60 uppercase tracking-wide">
-              Total Leads
-            </h3>
-            <p className="text-4xl font-semibold text-ink mt-2">
-              {Object.values(analytics.lead_counts).reduce((a, b) => a + b, 0)}
-            </p>
-          </div>
-
+        {/* KPIs */}
+        <section className="mt-8 grid gap-5 sm:grid-cols-2 lg:grid-cols-4">
+          <StatReadout
+            label="Conversion rate"
+            value={`${analytics.conversion_rate}%`}
+            icon="trend-up"
+            accent="signal"
+            delay={0}
+          />
+          <StatReadout
+            label="Total leads"
+            value={totalLeads.toLocaleString()}
+            icon="leads"
+            hint="all sources"
+            delay={60}
+          />
           {timeToConversion && (
             <>
-              <div className="bg-white/85 backdrop-blur rounded-2xl shadow-soft border border-brand/15 p-6">
-                <h3 className="text-sm font-medium text-ink/60 uppercase tracking-wide">
-                  Avg. Time to Convert
-                </h3>
-                <p className="text-4xl font-semibold text-ink mt-2">
-                  {timeToConversion.average_days}
-                  <span className="text-base text-ink/60 ml-1">days</span>
-                </p>
-              </div>
-
-              <div className="bg-white/85 backdrop-blur rounded-2xl shadow-soft border border-brand/15 p-6">
-                <h3 className="text-sm font-medium text-ink/60 uppercase tracking-wide">
-                  Total Conversions
-                </h3>
-                <p className="text-4xl font-semibold text-accent mt-2">
-                  {timeToConversion.total_conversions}
-                </p>
-              </div>
+              <StatReadout
+                label="Avg. time to convert"
+                value={
+                  <>
+                    {timeToConversion.average_days}
+                    <span className="ml-1 font-sans text-base text-haze">
+                      days
+                    </span>
+                  </>
+                }
+                icon="target"
+                delay={120}
+              />
+              <StatReadout
+                label="Total conversions"
+                value={timeToConversion.total_conversions}
+                icon="signal"
+                accent="moss"
+                hint="closed won"
+                delay={180}
+              />
             </>
           )}
-        </div>
+        </section>
 
+        {/* Conversion by source */}
         {conversionBySource.length > 0 && (
-          <div className="bg-white/90 backdrop-blur rounded-2xl shadow-card border border-brand/15 p-6 space-y-6">
-            <h2 className="text-xl font-semibold text-ink">
-              Conversion Rate by Source
-            </h2>
+          <ChartFrame
+            title="Conversion rate by source"
+            hint="which channels actually close"
+            className="mt-6"
+          >
             <ResponsiveContainer width="100%" height={300}>
-              <BarChart data={conversionBySource}>
-                <CartesianGrid strokeDasharray="3 3" stroke="#E1E9DE" />
+              <BarChart
+                data={conversionBySource}
+                margin={{ top: 8, right: 8, bottom: 8, left: 0 }}
+              >
+                <CartesianGrid vertical={false} stroke={GRID} />
                 <XAxis
                   dataKey="source"
-                  angle={-35}
+                  angle={-30}
                   textAnchor="end"
-                  height={80}
-                  tick={{ fill: "#4B5C48" }}
+                  height={70}
+                  tick={monoTick}
+                  tickLine={false}
+                  axisLine={{ stroke: GRID }}
                 />
                 <YAxis
-                  label={{
-                    value: "Conversion Rate %",
-                    angle: -90,
-                    position: "insideLeft",
-                    fill: "#4B5C48",
-                  }}
-                  tick={{ fill: "#4B5C48" }}
+                  unit="%"
+                  tick={monoTick}
+                  tickLine={false}
+                  axisLine={false}
+                  width={44}
                 />
                 <Tooltip
-                  contentStyle={tooltipStyle}
-                  cursor={{ fill: "rgba(150, 167, 141, 0.1)" }}
+                  content={<ChartTooltip unit="%" />}
+                  cursor={{ fill: "rgba(236,91,41,0.06)" }}
                 />
-                <Legend />
                 <Bar
                   dataKey="conversion_rate"
-                  fill="#96A78D"
-                  name="Conversion Rate %"
-                  radius={[12, 12, 0, 0]}
+                  name="Conversion"
+                  fill={SIGNAL}
+                  radius={[4, 4, 0, 0]}
+                  maxBarSize={46}
                 />
               </BarChart>
             </ResponsiveContainer>
 
-            <div className="overflow-x-auto">
-              <table className="min-w-full divide-y divide-brand/15">
-                <thead className="bg-brand-softer/60">
-                  <tr>
-                    <th className="px-6 py-3 text-left text-xs font-semibold text-ink/70 uppercase tracking-wide">
-                      Source
-                    </th>
-                    <th className="px-6 py-3 text-left text-xs font-semibold text-ink/70 uppercase tracking-wide">
-                      Total Leads
-                    </th>
-                    <th className="px-6 py-3 text-left text-xs font-semibold text-ink/70 uppercase tracking-wide">
-                      Converted
-                    </th>
-                    <th className="px-6 py-3 text-left text-xs font-semibold text-ink/70 uppercase tracking-wide">
-                      Conversion Rate
-                    </th>
+            <div className="mt-6 overflow-x-auto">
+              <table className="min-w-full">
+                <thead>
+                  <tr className="border-b border-line">
+                    {["Source", "Total", "Converted", "Rate"].map((h, i) => (
+                      <th
+                        key={h}
+                        className={`px-4 py-2.5 font-mono text-[10px] font-semibold uppercase tracking-widest text-haze ${
+                          i === 0 ? "text-left" : "text-right"
+                        }`}
+                      >
+                        {h}
+                      </th>
+                    ))}
                   </tr>
                 </thead>
-                <tbody className="bg-white/80 divide-y divide-brand/10">
+                <tbody className="divide-y divide-line">
                   {conversionBySource.map((item) => (
-                    <tr
-                      key={item.source}
-                      className="hover:bg-brand-softer/40 transition-colors"
-                    >
-                      <td className="px-6 py-4 whitespace-nowrap text-sm font-medium text-ink">
-                        {item.source}
+                    <tr key={item.source} className="hover:bg-brand-softer/40">
+                      <td className="px-4 py-3 text-sm font-medium capitalize text-ink">
+                        {item.source.replace("_", " ")}
                       </td>
-                      <td className="px-6 py-4 whitespace-nowrap text-sm text-ink/70">
+                      <td className="px-4 py-3 text-right font-mono text-sm tnum text-ink-soft">
                         {item.total_leads}
                       </td>
-                      <td className="px-6 py-4 whitespace-nowrap text-sm text-ink/70">
+                      <td className="px-4 py-3 text-right font-mono text-sm tnum text-ink-soft">
                         {item.converted}
                       </td>
-                      <td className="px-6 py-4 whitespace-nowrap text-sm font-semibold text-accent">
+                      <td className="px-4 py-3 text-right font-mono text-sm font-semibold tnum text-signal-deep">
                         {item.conversion_rate}%
                       </td>
                     </tr>
@@ -257,154 +314,173 @@ export const AnalyticsPage: React.FC = () => {
                 </tbody>
               </table>
             </div>
-          </div>
+          </ChartFrame>
         )}
 
+        {/* Score distribution — split into two single-axis charts */}
         {scoreDistribution.length > 0 && (
-          <div className="bg-white/90 backdrop-blur rounded-2xl shadow-card border border-brand/15 p-6">
-            <h2 className="text-xl font-semibold text-ink mb-6">
-              Lead Score Distribution & Conversion
-            </h2>
-            <ResponsiveContainer width="100%" height={300}>
-              <BarChart data={scoreDistribution}>
-                <CartesianGrid strokeDasharray="3 3" stroke="#E1E9DE" />
-                <XAxis dataKey="score_range" tick={{ fill: "#4B5C48" }} />
-                <YAxis
-                  yAxisId="left"
-                  label={{
-                    value: "Lead Count",
-                    angle: -90,
-                    position: "insideLeft",
-                    fill: "#4B5C48",
-                  }}
-                  tick={{ fill: "#4B5C48" }}
-                />
-                <YAxis
-                  yAxisId="right"
-                  orientation="right"
-                  label={{
-                    value: "Conversion %",
-                    angle: 90,
-                    position: "insideRight",
-                    fill: "#4B5C48",
-                  }}
-                  tick={{ fill: "#4B5C48" }}
-                />
-                <Tooltip
-                  contentStyle={tooltipStyle}
-                  cursor={{ fill: "rgba(150, 167, 141, 0.1)" }}
-                />
-                <Legend />
-                <Bar
-                  yAxisId="left"
-                  dataKey="count"
-                  fill="#709B88"
-                  name="Total Leads"
-                  radius={[12, 12, 0, 0]}
-                />
-                <Bar
-                  yAxisId="right"
-                  dataKey="conversion_rate"
-                  fill="#96A78D"
-                  name="Conversion Rate %"
-                  radius={[12, 12, 0, 0]}
-                />
-              </BarChart>
-            </ResponsiveContainer>
+          <div className="mt-6 grid gap-6 lg:grid-cols-2">
+            <ChartFrame title="Leads by score range" hint="volume">
+              <ResponsiveContainer width="100%" height={280}>
+                <BarChart
+                  data={scoreDistribution}
+                  margin={{ top: 8, right: 8, bottom: 8, left: 0 }}
+                >
+                  <CartesianGrid vertical={false} stroke={GRID} />
+                  <XAxis
+                    dataKey="score_range"
+                    tick={monoTick}
+                    tickLine={false}
+                    axisLine={{ stroke: GRID }}
+                  />
+                  <YAxis
+                    tick={monoTick}
+                    tickLine={false}
+                    axisLine={false}
+                    width={36}
+                  />
+                  <Tooltip
+                    content={<ChartTooltip />}
+                    cursor={{ fill: "rgba(31,157,107,0.07)" }}
+                  />
+                  <Bar
+                    dataKey="count"
+                    name="Leads"
+                    fill={VIZ_GREEN}
+                    radius={[4, 4, 0, 0]}
+                    maxBarSize={54}
+                  />
+                </BarChart>
+              </ResponsiveContainer>
+            </ChartFrame>
+
+            <ChartFrame title="Conversion by score range" hint="outcome">
+              <ResponsiveContainer width="100%" height={280}>
+                <BarChart
+                  data={scoreDistribution}
+                  margin={{ top: 8, right: 8, bottom: 8, left: 0 }}
+                >
+                  <CartesianGrid vertical={false} stroke={GRID} />
+                  <XAxis
+                    dataKey="score_range"
+                    tick={monoTick}
+                    tickLine={false}
+                    axisLine={{ stroke: GRID }}
+                  />
+                  <YAxis
+                    unit="%"
+                    tick={monoTick}
+                    tickLine={false}
+                    axisLine={false}
+                    width={44}
+                  />
+                  <Tooltip
+                    content={<ChartTooltip unit="%" />}
+                    cursor={{ fill: "rgba(236,91,41,0.06)" }}
+                  />
+                  <Bar
+                    dataKey="conversion_rate"
+                    name="Conversion"
+                    fill={SIGNAL}
+                    radius={[4, 4, 0, 0]}
+                    maxBarSize={54}
+                  />
+                </BarChart>
+              </ResponsiveContainer>
+            </ChartFrame>
           </div>
         )}
 
-        <div className="grid md:grid-cols-2 gap-6">
-          <div className="bg-white/90 backdrop-blur rounded-2xl shadow-card border border-brand/15 p-6">
-            <h2 className="text-xl font-semibold text-ink mb-4">
-              Leads Over Time
-            </h2>
+        {/* Time series + status */}
+        <div className="mt-6 grid gap-6 lg:grid-cols-2">
+          <ChartFrame title="Leads over time" hint="new leads per day">
             <ResponsiveContainer width="100%" height={300}>
-              <LineChart data={analytics.time_series}>
-                <CartesianGrid strokeDasharray="3 3" stroke="#E1E9DE" />
-                <XAxis dataKey="date" tick={{ fill: "#4B5C48" }} />
-                <YAxis tick={{ fill: "#4B5C48" }} />
-                <Tooltip
-                  contentStyle={tooltipStyle}
-                  cursor={{ stroke: "#96A78D", strokeWidth: 1 }}
+              <AreaChart
+                data={analytics.time_series}
+                margin={{ top: 8, right: 8, bottom: 8, left: 0 }}
+              >
+                <defs>
+                  <linearGradient id="areaFill" x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="0%" stopColor={VIZ_GREEN} stopOpacity={0.22} />
+                    <stop offset="100%" stopColor={VIZ_GREEN} stopOpacity={0} />
+                  </linearGradient>
+                </defs>
+                <CartesianGrid vertical={false} stroke={GRID} />
+                <XAxis
+                  dataKey="date"
+                  tick={monoTick}
+                  tickLine={false}
+                  axisLine={{ stroke: GRID }}
+                  minTickGap={24}
                 />
-                <Legend />
-                <Line
+                <YAxis
+                  tick={monoTick}
+                  tickLine={false}
+                  axisLine={false}
+                  width={36}
+                />
+                <Tooltip
+                  content={<ChartTooltip />}
+                  cursor={{ stroke: VIZ_GREEN, strokeWidth: 1 }}
+                />
+                <Area
                   type="monotone"
                   dataKey="count"
-                  stroke="#709B88"
-                  strokeWidth={3}
+                  name="Leads"
+                  stroke={VIZ_GREEN}
+                  strokeWidth={2}
+                  fill="url(#areaFill)"
                   dot={false}
+                  activeDot={{ r: 4, fill: VIZ_GREEN }}
                 />
-              </LineChart>
+              </AreaChart>
             </ResponsiveContainer>
-          </div>
+          </ChartFrame>
 
-          <div className="bg-white/90 backdrop-blur rounded-2xl shadow-card border border-brand/15 p-6">
-            <h2 className="text-xl font-semibold text-ink mb-4">
-              Leads by Status
-            </h2>
+          <ChartFrame title="Leads by status" hint="pipeline stage">
             <ResponsiveContainer width="100%" height={300}>
-              <PieChart>
-                <Pie
-                  data={pieData}
-                  cx="50%"
-                  cy="50%"
-                  labelLine={true}
-                  label={({ name, percent }) =>
-                    percent > 0 ? `${name}: ${(percent * 100).toFixed(0)}%` : ""
-                  }
-                  outerRadius={80}
-                  fill="#8884d8"
-                  dataKey="value"
-                >
-                  {pieData.map((_entry, index) => (
-                    <Cell
-                      key={`cell-${index}`}
-                      fill={COLORS[index % COLORS.length]}
-                    />
-                  ))}
-                </Pie>
-                <Tooltip contentStyle={tooltipStyle} />
-                <Legend
-                  verticalAlign="bottom"
-                  height={36}
-                  formatter={(value, entry: any) => {
-                    const total = pieData.reduce(
-                      (sum, item) => sum + item.value,
-                      0
-                    );
-                    const percent =
-                      total > 0
-                        ? ((entry.payload.value / total) * 100).toFixed(0)
-                        : 0;
-                    return `${value} (${percent}%)`;
-                  }}
-                />
-              </PieChart>
-            </ResponsiveContainer>
-          </div>
-        </div>
-
-        <div className="bg-white/90 backdrop-blur rounded-2xl shadow-card border border-brand/15 p-6">
-          <h2 className="text-xl font-semibold text-ink mb-4">
-            Status Breakdown
-          </h2>
-          <div className="grid grid-cols-2 md:grid-cols-4 lg:grid-cols-7 gap-4">
-            {Object.entries(analytics.lead_counts).map(([status, count]) => (
-              <div
-                key={status}
-                className="text-center bg-brand-softer/40 border border-brand/20 rounded-xl py-4"
+              <BarChart
+                data={statusData}
+                layout="vertical"
+                margin={{ top: 4, right: 28, bottom: 4, left: 8 }}
               >
-                <p className="text-2xl font-semibold text-ink">{count}</p>
-                <p className="text-xs font-medium text-ink/60 uppercase tracking-wide">
-                  {status}
-                </p>
-              </div>
-            ))}
-          </div>
+                <CartesianGrid horizontal={false} stroke={GRID} />
+                <XAxis type="number" hide />
+                <YAxis
+                  type="category"
+                  dataKey="status"
+                  tick={monoTick}
+                  tickLine={false}
+                  axisLine={false}
+                  width={92}
+                />
+                <Tooltip
+                  content={<ChartTooltip />}
+                  cursor={{ fill: "rgba(31,157,107,0.07)" }}
+                />
+                <Bar
+                  dataKey="count"
+                  name="Leads"
+                  fill={VIZ_GREEN}
+                  radius={[0, 4, 4, 0]}
+                  maxBarSize={22}
+                >
+                  <LabelList
+                    dataKey="count"
+                    position="right"
+                    className="fill-ink"
+                    style={{
+                      fontFamily: "JetBrains Mono",
+                      fontSize: 11,
+                      fontWeight: 600,
+                    }}
+                  />
+                </Bar>
+              </BarChart>
+            </ResponsiveContainer>
+          </ChartFrame>
         </div>
-      </div>
+      </main>
     </div>
   );
 };

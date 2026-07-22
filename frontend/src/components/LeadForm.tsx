@@ -44,63 +44,73 @@ export const LeadForm: React.FC<LeadFormProps> = ({ onSubmit, onCancel }) => {
   return (
     <form onSubmit={handleSubmit} className="space-y-4">
       {error && (
-        <div className="bg-red-50 border border-red-200 text-red-700 px-4 py-3 rounded-xl shadow-sm">
+        <div className="rounded-lg border border-signal/30 bg-signal/5 px-4 py-3 text-sm text-signal-deep">
           {error}
         </div>
       )}
 
-      <div>
-        <label className="block text-sm font-medium text-ink/80 mb-1">
-          Name
-        </label>
-        <input
-          type="text"
-          name="name"
-          value={formData.name}
-          onChange={handleChange}
-          required
-          className="w-full px-3 py-2 border border-brand/30 rounded-xl bg-white/80 focus:outline-none focus:ring-2 focus:ring-accent focus:border-accent"
-        />
+      <div className="grid gap-4 sm:grid-cols-2">
+        <div>
+          <label className="field-label">Name</label>
+          <input
+            type="text"
+            name="name"
+            value={formData.name}
+            onChange={handleChange}
+            required
+            placeholder="Jane Okafor"
+            className="field-input"
+          />
+        </div>
+
+        <div>
+          <label className="field-label">Email</label>
+          <input
+            type="email"
+            name="email"
+            value={formData.email}
+            onChange={handleChange}
+            required
+            placeholder="jane@acme.com"
+            className="field-input"
+          />
+        </div>
+
+        <div>
+          <label className="field-label">Phone</label>
+          <input
+            type="tel"
+            name="phone"
+            value={formData.phone}
+            onChange={handleChange}
+            required
+            placeholder="+1 555 0100"
+            className="field-input"
+          />
+        </div>
+
+        <div>
+          <label className="field-label">Company size</label>
+          <input
+            type="number"
+            name="company_size"
+            value={formData.company_size || ""}
+            onChange={handleChange}
+            min="1"
+            placeholder="Employees — optional"
+            className="field-input"
+          />
+        </div>
       </div>
 
       <div>
-        <label className="block text-sm font-medium text-ink/80 mb-1">
-          Email
-        </label>
-        <input
-          type="email"
-          name="email"
-          value={formData.email}
-          onChange={handleChange}
-          required
-          className="w-full px-3 py-2 border border-brand/30 rounded-xl bg-white/80 focus:outline-none focus:ring-2 focus:ring-accent focus:border-accent"
-        />
-      </div>
-
-      <div>
-        <label className="block text-sm font-medium text-ink/80 mb-1">
-          Phone
-        </label>
-        <input
-          type="tel"
-          name="phone"
-          value={formData.phone}
-          onChange={handleChange}
-          required
-          className="w-full px-3 py-2 border border-brand/30 rounded-xl bg-white/80 focus:outline-none focus:ring-2 focus:ring-accent focus:border-accent"
-        />
-      </div>
-
-      <div>
-        <label className="block text-sm font-medium text-ink/80 mb-1">
-          Source
-        </label>
+        <label className="field-label">Source</label>
         <select
           name="source"
           value={formData.source}
           onChange={handleChange}
           required
-          className="w-full px-3 py-2 border border-brand/30 rounded-xl bg-white/80 focus:outline-none focus:ring-2 focus:ring-accent focus:border-accent"
+          className="field-input"
         >
           <option value="">Select a source</option>
           <option value="website">Website</option>
@@ -116,24 +126,9 @@ export const LeadForm: React.FC<LeadFormProps> = ({ onSubmit, onCancel }) => {
         </select>
       </div>
 
-      <div>
-        <label className="block text-sm font-medium text-ink/80 mb-1">
-          Company Size (Optional)
-        </label>
-        <input
-          type="number"
-          name="company_size"
-          value={formData.company_size || ""}
-          onChange={handleChange}
-          min="1"
-          placeholder="Number of employees"
-          className="w-full px-3 py-2 border border-brand/30 rounded-xl bg-white/80 focus:outline-none focus:ring-2 focus:ring-accent focus:border-accent"
-        />
-      </div>
-
-      <div className="flex gap-3 pt-4">
+      <div className="flex gap-3 border-t border-line pt-5">
         <Button type="submit" disabled={loading}>
-          {loading ? "Creating..." : "Create Lead"}
+          {loading ? "Creating…" : "Create lead"}
         </Button>
         {onCancel && (
           <Button type="button" variant="secondary" onClick={onCancel}>

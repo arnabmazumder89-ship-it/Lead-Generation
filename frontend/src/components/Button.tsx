@@ -4,11 +4,13 @@ interface ButtonProps {
   children: React.ReactNode;
   onClick?: () => void;
   type?: "button" | "submit" | "reset";
-  variant?: "primary" | "secondary" | "danger";
+  variant?: "primary" | "secondary" | "ghost" | "danger";
   disabled?: boolean;
   className?: string;
 }
 
+// Signal-system button. Primary is the one vermilion moment on a screen;
+// keep secondary/ghost quiet so the primary action stays legible.
 export const Button: React.FC<ButtonProps> = ({
   children,
   onClick,
@@ -18,14 +20,17 @@ export const Button: React.FC<ButtonProps> = ({
   className = "",
 }) => {
   const baseStyles =
-    "px-5 py-2.5 rounded-xl font-semibold transition-all duration-200 disabled:opacity-60 disabled:cursor-not-allowed focus:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-accent";
+    "inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-lg text-sm font-semibold transition-all duration-200 disabled:opacity-50 disabled:cursor-not-allowed focus:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-signal focus-visible:ring-offset-canvas";
 
   const variantStyles: Record<NonNullable<ButtonProps["variant"]>, string> = {
     primary:
-      "bg-gradient-to-r from-accent to-brand text-white shadow-soft hover:shadow-card hover:from-brand hover:to-accent-subtle",
+      "bg-signal text-white shadow-signal hover:bg-signal-deep active:translate-y-px",
     secondary:
-      "bg-surface text-ink shadow-sm hover:shadow-soft hover:bg-brand-softer/70",
-    danger: "bg-red-500 text-white hover:bg-red-600",
+      "bg-card text-ink border border-line hover:border-moss/50 hover:bg-brand-softer/60",
+    ghost:
+      "bg-transparent text-ink-soft hover:bg-brand-softer/60 hover:text-ink",
+    danger:
+      "bg-transparent text-signal-deep border border-signal/30 hover:bg-signal/10",
   };
 
   return (

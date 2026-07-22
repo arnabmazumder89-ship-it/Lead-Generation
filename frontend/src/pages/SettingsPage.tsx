@@ -5,23 +5,26 @@ import { ImportHistoryPanel } from "../components/ImportHistoryPanel";
 
 export const SettingsPage: React.FC = () => {
   return (
-    <div className="flex min-h-screen bg-surface">
+    <div className="flex min-h-screen bg-canvas">
       <Sidebar />
-      <div className="flex-1 p-4 lg:p-10 space-y-8 max-w-full overflow-x-hidden">
-        <div className="space-y-2">
-          <h1 className="text-3xl font-semibold text-ink">Settings & Usage</h1>
-          <p className="text-ink/70 max-w-2xl">
-            Manage tenant preferences, review plan limits, and monitor how your
-            team engages with automations and AI credits.
+      <main className="max-w-full flex-1 space-y-8 overflow-x-hidden px-5 py-8 lg:px-10">
+        <header>
+          <p className="eyebrow">Settings</p>
+          <h1 className="mt-2 font-display text-3xl font-semibold tracking-tight text-ink">
+            Plan and usage
+          </h1>
+          <p className="mt-1 max-w-2xl text-sm text-haze">
+            Review your plan limits and see how the team is spending automation
+            runs and AI credits.
           </p>
-        </div>
+        </header>
 
-        <div className="bg-white/85 backdrop-blur rounded-2xl shadow-soft border border-brand/15 p-8">
+        <section className="animate-rise-in rounded-xl border border-line bg-card p-6 shadow-soft lg:p-8">
           <TenantDashboard />
-        </div>
+        </section>
 
         <ImportHistoryPanel />
-      </div>
+      </main>
     </div>
   );
 };

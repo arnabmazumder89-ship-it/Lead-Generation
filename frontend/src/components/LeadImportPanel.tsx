@@ -1,5 +1,7 @@
 import { useState } from "react";
 import { Button } from "./Button";
+import { Icon } from "./Icon";
+import api from "../services/api";
 
 interface LeadImportResult {
   total: number;
@@ -29,10 +31,10 @@ const SOURCE_TEMPLATES = {
       "Company Size",
       "Apollo ID",
     ],
-    instructions: "Export from Apollo.io and upload CSV with contact details.",
+    instructions: "Export your Apollo.io contacts as CSV, then upload it here.",
   },
   linkedin: {
-    name: "LinkedIn Sales Navigator",
+    name: "Sales Navigator",
     fields: [
       "First Name",
       "Last Name",
@@ -43,18 +45,18 @@ const SOURCE_TEMPLATES = {
       "Company Size",
       "LinkedIn URL",
     ],
-    instructions: "Export saved leads from Sales Navigator as CSV.",
+    instructions: "Export your saved leads from Sales Navigator as CSV.",
   },
   upwork: {
     name: "Upwork",
     fields: ["Client Name", "Job Title", "Budget", "Job URL"],
-    instructions: "Use RSS feed or manual CSV export of client information.",
+    instructions: "Use the RSS feed or a manual CSV export of client details.",
   },
   csv: {
     name: "Generic CSV",
     fields: ["name", "email", "phone", "source", "company_size"],
     instructions:
-      "Upload any CSV with required fields: name, email, phone, source",
+      "Any CSV works as long as it has name, email, phone, and source columns.",
   },
 };
 
@@ -125,45 +127,36 @@ export function LeadImportPanel() {
         }
       }
 
-      // Send to API
-      const response = await fetch("/api/leads/import/bulk", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${localStorage.getItem("token")}`,
-        },
-        body: JSON.stringify({
-          leads,
-          skip_duplicates: true,
-        }),
+      const { data } = await api.post("/leads/import/bulk", {
+        leads,
+        skip_duplicates: true,
       });
-
-      const result = await response.json();
-      setImportResult(result);
+      setImportResult(data);
 
       // Refresh history
       await fetchImportHistory();
-    } catch (error) {
+    } catch (error: any) {
       setImportResult({
         total: 0,
         imported: 0,
         skipped: 0,
-        errors: ["Failed to import: " + (error as Error).message],
+        errors: [
+          error?.response?.data?.detail ||
+            (error as Error).message ||
+            "The file couldn't be imported.",
+        ],
       });
     } finally {
       setImporting(false);
+      // Let the same file be picked again after a failed run.
+      event.target.value = "";
     }
   };
 
   const fetchImportHistory = async () => {
     try {
-      const response = await fetch("/api/leads/import/status", {
-        headers: {
-          Authorization: `Bearer ${localStorage.getItem("token")}`,
-        },
-      });
-      const batches = await response.json();
-      setImportHistory(batches);
+      const { data } = await api.get("/leads/import/status");
+      setImportHistory(data);
     } catch (error) {
       // Silently fail - history is optional UI feature
     }
@@ -178,12 +171,21 @@ export function LeadImportPanel() {
     a.href = url;
     a.download = `${source}_template.csv`;
     a.click();
+    URL.revokeObjectURL(url);
   };
 
+  const active =
+    SOURCE_TEMPLATES[selectedSource as keyof typeof SOURCE_TEMPLATES];
+
   return (
-    <div className="bg-white rounded-lg shadow-lg p-6">
-      <div className="flex items-center justify-between mb-6">
-        <h2 className="text-2xl font-bold text-gray-900">Import Leads</h2>
+    <section className="rounded-xl border border-line bg-card p-6 shadow-soft">
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        <div>
+          <p className="eyebrow">Import</p>
+          <h2 className="mt-1 font-display text-lg font-semibold text-ink">
+            Bring in a list
+          </h2>
+        </div>
         <Button
           variant="secondary"
           onClick={() => {
@@ -191,179 +193,196 @@ export function LeadImportPanel() {
             if (!showHistory) fetchImportHistory();
           }}
         >
-          <span className="mr-2">📄</span>
-          {showHistory ? "Hide" : "Show"} History
+          <Icon name="note" size={15} />
+          {showHistory ? "Hide history" : "Show history"}
         </Button>
       </div>
 
-      {/* Source Selection */}
-      <div className="mb-6">
-        <label className="block text-sm font-medium text-gray-700 mb-2">
-          Select Import Source
-        </label>
-        <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-          {Object.entries(SOURCE_TEMPLATES).map(([key, source]) => (
-            <button
-              key={key}
-              onClick={() => setSelectedSource(key)}
-              className={`p-4 border-2 rounded-lg transition-all ${
-                selectedSource === key
-                  ? "border-blue-600 bg-blue-50"
-                  : "border-gray-200 hover:border-gray-300"
-              }`}
-            >
-              <div className="font-semibold text-gray-900">{source.name}</div>
-              <div className="text-xs text-gray-600 mt-1">
-                {source.fields.length} fields
-              </div>
-            </button>
-          ))}
+      {/* Source */}
+      <div className="mt-6">
+        <p className="field-label">Where the list came from</p>
+        <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
+          {Object.entries(SOURCE_TEMPLATES).map(([key, source]) => {
+            const isActive = selectedSource === key;
+            return (
+              <button
+                key={key}
+                onClick={() => setSelectedSource(key)}
+                aria-pressed={isActive}
+                className={`rounded-lg border p-4 text-left transition-all ${
+                  isActive
+                    ? "border-signal bg-signal/5 shadow-soft"
+                    : "border-line bg-card hover:border-moss/40 hover:bg-brand-softer/40"
+                }`}
+              >
+                <div className="text-sm font-semibold text-ink">
+                  {source.name}
+                </div>
+                <div className="mt-1 font-mono text-[11px] uppercase tracking-wider tnum text-haze">
+                  {source.fields.length} fields
+                </div>
+              </button>
+            );
+          })}
         </div>
       </div>
 
       {/* Instructions */}
-      <div className="mb-6 p-4 bg-blue-50 border border-blue-200 rounded-lg">
-        <div className="flex items-start">
-          <span className="text-blue-600 text-xl mr-2">ℹ️</span>
+      <div className="mt-5 rounded-lg border border-line bg-brand-softer/30 p-4">
+        <div className="flex items-start gap-3">
+          <Icon name="note" size={16} className="mt-0.5 shrink-0 text-moss" />
           <div>
-            <h3 className="font-semibold text-blue-900 mb-1">Instructions</h3>
-            <p className="text-sm text-blue-800">
-              {
-                SOURCE_TEMPLATES[
-                  selectedSource as keyof typeof SOURCE_TEMPLATES
-                ].instructions
-              }
-            </p>
-            <Button
-              variant="secondary"
-              className="mt-2 text-sm"
+            <p className="text-sm text-ink-soft">{active.instructions}</p>
+            <button
               onClick={() => downloadTemplate(selectedSource)}
+              className="mt-2 inline-flex items-center gap-1.5 font-mono text-[11px] uppercase tracking-wider text-signal transition hover:text-signal-deep"
             >
-              <span className="mr-1">⬇️</span>
-              Download CSV Template
-            </Button>
+              <Icon name="download" size={13} />
+              Download template
+            </button>
           </div>
         </div>
       </div>
 
-      {/* Upload Area */}
-      <div className="mb-6">
-        <label
-          className={`flex flex-col items-center justify-center w-full h-32 border-2 border-dashed rounded-lg cursor-pointer transition-colors ${
-            importing
-              ? "border-gray-300 bg-gray-50 cursor-not-allowed"
-              : "border-gray-300 hover:border-blue-500 hover:bg-blue-50"
-          }`}
-        >
-          <div className="flex flex-col items-center justify-center pt-5 pb-6">
-            <span className="text-4xl mb-2">{importing ? "⏳" : "📤"}</span>
-            <p className="mb-2 text-sm text-gray-500">
-              <span className="font-semibold">
-                {importing ? "Importing..." : "Click to upload"}
-              </span>{" "}
-              or drag and drop
+      {/* Upload */}
+      <label
+        className={`mt-5 flex h-36 w-full cursor-pointer flex-col items-center justify-center rounded-lg border-2 border-dashed transition-colors ${
+          importing
+            ? "cursor-not-allowed border-line bg-brand-softer/40"
+            : "border-line hover:border-signal hover:bg-signal/5"
+        }`}
+      >
+        {importing ? (
+          <>
+            <span className="h-6 w-6 animate-spin rounded-full border-2 border-line border-t-signal" />
+            <p className="mt-3 font-mono text-xs uppercase tracking-widest text-haze">
+              Importing…
             </p>
-            <p className="text-xs text-gray-500">CSV file only</p>
-          </div>
-          <input
-            type="file"
-            className="hidden"
-            accept=".csv"
-            onChange={handleFileUpload}
-            disabled={importing}
-          />
-        </label>
-      </div>
+          </>
+        ) : (
+          <>
+            <Icon name="import" size={24} className="text-haze" />
+            <p className="mt-3 text-sm font-semibold text-ink">
+              Choose a CSV file
+            </p>
+            <p className="mt-1 font-mono text-[11px] uppercase tracking-wider text-haze">
+              or drop it here
+            </p>
+          </>
+        )}
+        <input
+          type="file"
+          className="hidden"
+          accept=".csv"
+          onChange={handleFileUpload}
+          disabled={importing}
+        />
+      </label>
 
-      {/* Import Result */}
+      {/* Result */}
       {importResult && (
-        <div className="mb-6 p-4 border rounded-lg">
-          <div className="flex items-center mb-3">
-            <span className="text-2xl mr-2">
-              {importResult.imported > 0 ? "✅" : "❌"}
-            </span>
-            <h3 className="font-semibold text-gray-900">Import Complete</h3>
+        <div className="mt-5 animate-rise-in rounded-lg border border-line p-4">
+          <div className="flex items-center gap-2">
+            <Icon
+              name={importResult.imported > 0 ? "check" : "alert"}
+              size={16}
+              className={
+                importResult.imported > 0 ? "text-moss" : "text-signal-deep"
+              }
+            />
+            <h3 className="text-sm font-semibold text-ink">
+              {importResult.imported > 0
+                ? "Import finished"
+                : "Nothing was imported"}
+            </h3>
           </div>
 
-          <div className="grid grid-cols-3 gap-4 mb-3">
-            <div>
-              <div className="text-2xl font-bold text-gray-900">
-                {importResult.total}
+          <div className="mt-4 grid grid-cols-3 gap-4">
+            {[
+              { label: "Total", value: importResult.total, color: "text-ink" },
+              {
+                label: "Imported",
+                value: importResult.imported,
+                color: "text-moss",
+              },
+              {
+                label: "Skipped",
+                value: importResult.skipped,
+                color: "text-haze",
+              },
+            ].map((stat) => (
+              <div key={stat.label}>
+                <div
+                  className={`font-display text-2xl font-semibold tnum ${stat.color}`}
+                >
+                  {stat.value}
+                </div>
+                <div className="mt-0.5 font-mono text-[11px] uppercase tracking-widest text-haze">
+                  {stat.label}
+                </div>
               </div>
-              <div className="text-sm text-gray-600">Total</div>
-            </div>
-            <div>
-              <div className="text-2xl font-bold text-green-600">
-                {importResult.imported}
-              </div>
-              <div className="text-sm text-gray-600">Imported</div>
-            </div>
-            <div>
-              <div className="text-2xl font-bold text-yellow-600">
-                {importResult.skipped}
-              </div>
-              <div className="text-sm text-gray-600">Skipped</div>
-            </div>
+            ))}
           </div>
 
           {importResult.errors.length > 0 && (
-            <div className="mt-3 p-3 bg-red-50 border border-red-200 rounded">
-              <h4 className="font-semibold text-red-900 text-sm mb-2">
-                Errors:
+            <div className="mt-4 rounded-lg border border-signal/30 bg-signal/5 p-3">
+              <h4 className="font-mono text-[11px] font-semibold uppercase tracking-widest text-signal-deep">
+                Rows that failed
               </h4>
-              <ul className="text-sm text-red-800 list-disc list-inside">
+              <ul className="mt-2 list-inside list-disc space-y-1 text-sm text-ink-soft">
                 {importResult.errors.slice(0, 5).map((error, idx) => (
                   <li key={idx}>{error}</li>
                 ))}
                 {importResult.errors.length > 5 && (
-                  <li>... and {importResult.errors.length - 5} more</li>
+                  <li className="text-haze">
+                    and {importResult.errors.length - 5} more
+                  </li>
                 )}
               </ul>
             </div>
           )}
 
           {importResult.import_batch_id && (
-            <div className="mt-3 text-xs text-gray-600">
-              Batch ID:{" "}
-              <code className="bg-gray-100 px-2 py-1 rounded">
-                {importResult.import_batch_id}
-              </code>
-            </div>
+            <p className="mt-3 font-mono text-[11px] text-haze">
+              Batch {importResult.import_batch_id}
+            </p>
           )}
         </div>
       )}
 
-      {/* Import History */}
+      {/* History */}
       {showHistory && (
-        <div className="border-t pt-6">
-          <h3 className="font-semibold text-gray-900 mb-4">Import History</h3>
+        <div className="mt-6 border-t border-line pt-5">
+          <h3 className="font-display text-base font-semibold text-ink">
+            Past imports
+          </h3>
           {importHistory.length === 0 ? (
-            <p className="text-gray-600 text-sm">No imports yet</p>
+            <p className="mt-3 text-sm text-haze">No imports yet.</p>
           ) : (
-            <div className="space-y-2">
+            <ul className="mt-3 space-y-2">
               {importHistory.map((batch) => (
-                <div
+                <li
                   key={batch.import_batch_id}
-                  className="flex items-center justify-between p-3 bg-gray-50 rounded-lg"
+                  className="flex items-center justify-between gap-3 rounded-lg border border-line px-4 py-3"
                 >
-                  <div>
-                    <div className="font-medium text-gray-900 capitalize">
-                      {batch.source}
+                  <div className="min-w-0">
+                    <div className="text-sm font-semibold capitalize text-ink">
+                      {batch.source.replace(/_/g, " ")}
                     </div>
-                    <div className="text-sm text-gray-600">
-                      {batch.total_leads} leads •{" "}
+                    <div className="mt-0.5 font-mono text-[11px] uppercase tracking-wider tnum text-haze">
+                      {batch.total_leads} leads ·{" "}
                       {new Date(batch.imported_at).toLocaleDateString()}
                     </div>
                   </div>
-                  <div className="text-xs text-gray-500 font-mono">
-                    {batch.import_batch_id.substring(0, 8)}...
-                  </div>
-                </div>
+                  <span className="shrink-0 font-mono text-[11px] text-haze">
+                    {batch.import_batch_id.substring(0, 8)}
+                  </span>
+                </li>
               ))}
-            </div>
+            </ul>
           )}
         </div>
       )}
-    </div>
+    </section>
   );
 }

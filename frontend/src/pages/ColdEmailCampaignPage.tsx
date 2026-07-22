@@ -1,8 +1,15 @@
 import React, { useState } from "react";
 import { Sidebar } from "../components/Sidebar";
 import { Button } from "../components/Button";
+import { Icon } from "../components/Icon";
+import { TierMeter } from "../components/TierMeter";
 import { useLeads } from "../hooks/useLeadsQuery";
 import { aiService } from "../services/aiService";
+
+const inputClass =
+  "w-full rounded-lg border border-line bg-canvas px-4 py-2.5 text-ink transition focus:border-signal focus:outline-none focus:ring-2 focus:ring-signal/20";
+const labelClass =
+  "mb-1.5 block font-mono text-[11px] font-semibold uppercase tracking-widest text-ink-soft";
 
 export const ColdEmailCampaignPage: React.FC = () => {
   const { data } = useLeads();
@@ -24,22 +31,18 @@ export const ColdEmailCampaignPage: React.FC = () => {
   };
 
   const selectAll = () => {
-    if (selectedLeads.length === leads.length) {
-      setSelectedLeads([]);
-    } else {
-      setSelectedLeads(leads.map((l) => l.id));
-    }
+    setSelectedLeads(
+      selectedLeads.length === leads.length ? [] : leads.map((l) => l.id)
+    );
   };
 
   const handleSendCampaign = async () => {
     if (selectedLeads.length === 0 || !subject || !emailTemplate) {
-      alert("Please select leads and fill in all fields");
+      alert("Select at least one lead and fill in the subject and template.");
       return;
     }
-
     setSending(true);
     setResult(null);
-
     try {
       const response = await aiService.sendColdEmailCampaign({
         lead_ids: selectedLeads,
@@ -62,169 +65,185 @@ export const ColdEmailCampaignPage: React.FC = () => {
   const selectedLeadsData = leads.filter((l) => selectedLeads.includes(l.id));
 
   return (
-    <div className="flex min-h-screen bg-surface">
+    <div className="flex min-h-screen bg-canvas">
       <Sidebar />
-      <div className="flex-1 p-4 lg:p-10 space-y-6 max-w-full overflow-x-hidden">
-        <div>
-          <h1 className="text-3xl font-semibold text-ink">
-            Cold Email Campaign
-          </h1>
-          <p className="text-ink/70 mt-2">
-            Create and send personalized email campaigns to your leads
+      <main className="max-w-full flex-1 overflow-x-hidden px-5 py-8 lg:px-10">
+        <header>
+          <p className="font-mono text-[11px] uppercase tracking-widest text-haze">
+            Campaigns
           </p>
-        </div>
+          <h1 className="mt-2 font-display text-3xl font-semibold tracking-tight text-ink">
+            Cold email
+          </h1>
+          <p className="mt-2 text-sm text-ink-soft">
+            Pick your targets, write once, personalize per lead.
+          </p>
+        </header>
 
-        <div className="grid lg:grid-cols-2 gap-6">
-          {/* Lead Selection */}
-          <div className="bg-white/90 backdrop-blur rounded-2xl shadow-card border border-brand/15 p-6">
-            <div className="flex justify-between items-center mb-4">
-              <h2 className="text-xl font-semibold text-ink">
-                Select Leads ({selectedLeads.length} selected)
-              </h2>
-              <Button variant="secondary" onClick={selectAll}>
+        <div className="mt-8 grid gap-6 lg:grid-cols-2">
+          {/* Lead selection */}
+          <section className="flex flex-col rounded-xl border border-line bg-card shadow-soft">
+            <div className="flex items-center justify-between border-b border-line px-6 py-4">
+              <div className="flex items-baseline gap-2">
+                <h2 className="font-display text-lg font-semibold text-ink">
+                  Recipients
+                </h2>
+                <span className="font-mono text-xs tnum text-haze">
+                  {selectedLeads.length} selected
+                </span>
+              </div>
+              <Button variant="ghost" onClick={selectAll}>
                 {selectedLeads.length === leads.length
-                  ? "Deselect All"
-                  : "Select All"}
+                  ? "Clear all"
+                  : "Select all"}
               </Button>
             </div>
-            <div className="space-y-2 max-h-[600px] overflow-y-auto">
-              {leads.map((lead) => (
-                <div
-                  key={lead.id}
-                  onClick={() => toggleLead(lead.id)}
-                  className={`p-3 border rounded-lg cursor-pointer transition-all ${
-                    selectedLeads.includes(lead.id)
-                      ? "bg-accent/20 border-accent"
-                      : "bg-white border-brand/20 hover:border-brand/40"
-                  }`}
-                >
-                  <div className="flex items-center gap-3">
-                    <input
-                      type="checkbox"
-                      checked={selectedLeads.includes(lead.id)}
-                      onChange={() => {}}
-                      className="w-4 h-4 text-accent"
-                    />
-                    <div className="flex-1">
-                      <p className="font-medium text-ink">{lead.name}</p>
-                      <p className="text-sm text-ink/60">{lead.email}</p>
-                    </div>
-                    <span className="text-xs px-2 py-1 bg-brand/20 rounded">
-                      Score: {lead.lead_score}
+            <div className="max-h-[560px] space-y-2 overflow-y-auto p-4">
+              {leads.length === 0 && (
+                <p className="px-2 py-8 text-center text-sm text-haze">
+                  No leads to select yet.
+                </p>
+              )}
+              {leads.map((lead) => {
+                const checked = selectedLeads.includes(lead.id);
+                return (
+                  <button
+                    key={lead.id}
+                    type="button"
+                    onClick={() => toggleLead(lead.id)}
+                    className={`flex w-full items-center gap-3 rounded-lg border px-3 py-2.5 text-left transition-all ${
+                      checked
+                        ? "border-signal/40 bg-signal/[0.06]"
+                        : "border-line bg-card hover:border-moss/40"
+                    }`}
+                  >
+                    <span
+                      className={`flex h-5 w-5 shrink-0 items-center justify-center rounded border transition ${
+                        checked
+                          ? "border-signal bg-signal text-white"
+                          : "border-line bg-canvas text-transparent"
+                      }`}
+                    >
+                      <Icon name="chevron-right" size={12} strokeWidth={3} />
                     </span>
-                  </div>
-                </div>
-              ))}
+                    <div className="min-w-0 flex-1">
+                      <p className="truncate text-sm font-semibold text-ink">
+                        {lead.name}
+                      </p>
+                      <p className="truncate font-mono text-[11px] text-haze">
+                        {lead.email}
+                      </p>
+                    </div>
+                    <TierMeter score={lead.lead_score} showLabel={false} />
+                  </button>
+                );
+              })}
             </div>
-          </div>
+          </section>
 
-          {/* Campaign Setup */}
+          {/* Campaign setup */}
           <div className="space-y-6">
-            <div className="bg-white/90 backdrop-blur rounded-2xl shadow-card border border-brand/15 p-6 space-y-4">
-              <h2 className="text-xl font-semibold text-ink">
-                Campaign Details
+            <section className="space-y-4 rounded-xl border border-line bg-card p-6 shadow-soft">
+              <h2 className="font-display text-lg font-semibold text-ink">
+                Message
               </h2>
-
               <div>
-                <label className="block text-sm font-medium text-ink/70 mb-2">
-                  Campaign Name
-                </label>
+                <label className={labelClass}>Campaign name</label>
                 <input
                   type="text"
                   value={campaignName}
                   onChange={(e) => setcampaignName(e.target.value)}
-                  placeholder="e.g., Q4 Outreach Campaign"
-                  className="w-full px-4 py-2 border border-brand/30 rounded-lg focus:outline-none focus:ring-2 focus:ring-accent"
+                  placeholder="Q4 outreach"
+                  className={inputClass}
                 />
               </div>
-
               <div>
-                <label className="block text-sm font-medium text-ink/70 mb-2">
-                  Email Subject
-                </label>
+                <label className={labelClass}>Subject</label>
                 <input
                   type="text"
                   value={subject}
                   onChange={(e) => setSubject(e.target.value)}
-                  placeholder="Use {{name}} for personalization"
-                  className="w-full px-4 py-2 border border-brand/30 rounded-lg focus:outline-none focus:ring-2 focus:ring-accent"
+                  placeholder="Use {{name}} to personalize"
+                  className={inputClass}
                 />
               </div>
-
               <div>
-                <label className="block text-sm font-medium text-ink/70 mb-2">
-                  Email Template
-                </label>
+                <label className={labelClass}>Template</label>
                 <textarea
                   value={emailTemplate}
                   onChange={(e) => setEmailTemplate(e.target.value)}
-                  placeholder="Hi {{name}},&#10;&#10;I noticed you're from {{company}}...&#10;&#10;Available variables: {{name}}, {{email}}, {{company}}, {{source}}"
-                  className="w-full px-4 py-3 border border-brand/30 rounded-lg focus:outline-none focus:ring-2 focus:ring-accent min-h-[300px] font-mono text-sm"
+                  placeholder={
+                    "Hi {{name}},\n\nI noticed {{company}}…\n\nVariables: {{name}}, {{email}}, {{company}}, {{source}}"
+                  }
+                  className={`${inputClass} min-h-[260px] resize-y font-mono text-[13px]`}
                 />
               </div>
-
-              <div className="pt-4 border-t border-brand/20">
-                <Button
-                  onClick={handleSendCampaign}
-                  disabled={sending || selectedLeads.length === 0}
-                  className="w-full"
-                >
-                  {sending
-                    ? "Sending Campaign..."
-                    : `Send to ${selectedLeads.length} Lead${
-                        selectedLeads.length === 1 ? "" : "s"
-                      }`}
-                </Button>
-              </div>
-            </div>
+              <Button
+                onClick={handleSendCampaign}
+                disabled={sending || selectedLeads.length === 0}
+                className="w-full"
+              >
+                {sending
+                  ? "Sending…"
+                  : `Send to ${selectedLeads.length} lead${
+                      selectedLeads.length === 1 ? "" : "s"
+                    }`}
+              </Button>
+            </section>
 
             {/* Preview */}
             {selectedLeadsData.length > 0 && (
-              <div className="bg-white/90 backdrop-blur rounded-2xl shadow-card border border-brand/15 p-6">
-                <h3 className="text-lg font-semibold text-ink mb-3">
-                  Preview (First Lead)
-                </h3>
-                <div className="bg-brand-softer/30 p-4 rounded-lg space-y-2">
+              <section className="rounded-xl border border-line bg-card p-6 shadow-soft">
+                <div className="mb-3 flex items-center gap-2">
+                  <Icon name="search" size={16} className="text-haze" />
+                  <h3 className="font-display text-base font-semibold text-ink">
+                    Preview
+                  </h3>
+                  <span className="font-mono text-[11px] uppercase tracking-wider text-haze">
+                    {selectedLeadsData[0].name}
+                  </span>
+                </div>
+                <div className="space-y-3 rounded-lg border border-line bg-brand-softer/30 p-4">
                   <div>
-                    <span className="text-xs font-medium text-ink/60">
-                      Subject:
-                    </span>
+                    <span className={labelClass}>Subject</span>
                     <p className="text-sm text-ink">
-                      {subject.replace("{{name}}", selectedLeadsData[0].name)}
+                      {subject.replace(/{{name}}/g, selectedLeadsData[0].name) ||
+                        "—"}
                     </p>
                   </div>
                   <div>
-                    <span className="text-xs font-medium text-ink/60">
-                      Body:
-                    </span>
-                    <p className="text-sm text-ink whitespace-pre-wrap">
+                    <span className={labelClass}>Body</span>
+                    <p className="whitespace-pre-wrap text-sm text-ink">
                       {emailTemplate
                         .replace(/{{name}}/g, selectedLeadsData[0].name)
                         .replace(/{{email}}/g, selectedLeadsData[0].email)
-                        .replace(/{{source}}/g, selectedLeadsData[0].source)}
+                        .replace(/{{source}}/g, selectedLeadsData[0].source) ||
+                        "—"}
                     </p>
                   </div>
                 </div>
-              </div>
+              </section>
             )}
           </div>
         </div>
 
         {/* Results */}
         {result && (
-          <div className="bg-white/90 backdrop-blur rounded-2xl shadow-card border border-brand/15 p-6">
-            <h3 className="text-lg font-semibold text-ink mb-4">
-              Campaign Results
-            </h3>
-            <div className="bg-green-50 border border-green-200 text-green-700 p-4 rounded-lg">
-              <p className="font-medium">✓ Campaign sent successfully!</p>
-              <pre className="mt-2 text-sm whitespace-pre-wrap">
-                {JSON.stringify(result, null, 2)}
-              </pre>
+          <section className="mt-6 rounded-xl border border-moss/30 bg-moss/[0.05] p-6">
+            <div className="flex items-center gap-2">
+              <span className="flex h-6 w-6 items-center justify-center rounded-full bg-moss text-white">
+                <Icon name="chevron-right" size={13} strokeWidth={3} />
+              </span>
+              <h3 className="font-display text-base font-semibold text-ink">
+                Campaign sent
+              </h3>
             </div>
-          </div>
+            <pre className="mt-3 overflow-x-auto whitespace-pre-wrap rounded-lg bg-card p-4 font-mono text-[13px] text-ink-soft">
+              {JSON.stringify(result, null, 2)}
+            </pre>
+          </section>
         )}
-      </div>
+      </main>
     </div>
   );
 };

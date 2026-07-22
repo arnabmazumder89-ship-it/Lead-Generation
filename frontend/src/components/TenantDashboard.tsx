@@ -1,6 +1,77 @@
 import React from "react";
+import { Icon, IconName } from "./Icon";
 import { useTenantUsage } from "../hooks/useTenantQuery";
 import { useAIUsageStats } from "../hooks/useAIQuery";
+
+// Headroom, not consumption: a meter runs moss while there's room and turns
+// vermilion as it closes on the limit, matching how tiers read elsewhere.
+const meterColor = (used: number, limit: number) => {
+  const pct = limit ? (used / limit) * 100 : 0;
+  if (pct >= 90) return "#C8461C";
+  if (pct >= 75) return "#EC5B29";
+  return "#4C7A5B";
+};
+
+interface UsageMeterProps {
+  label: string;
+  icon: IconName;
+  value: string;
+  used: number;
+  limit: number;
+  footnote: string;
+  delay?: number;
+}
+
+const UsageMeter: React.FC<UsageMeterProps> = ({
+  label,
+  icon,
+  value,
+  used,
+  limit,
+  footnote,
+  delay = 0,
+}) => {
+  const pct = limit ? Math.min((used / limit) * 100, 100) : 0;
+  const color = meterColor(used, limit);
+
+  return (
+    <div
+      className="group animate-rise-in rounded-xl border border-line bg-card p-5 shadow-soft transition-all duration-300 hover:-translate-y-0.5 hover:shadow-card"
+      style={{ animationDelay: `${delay}ms` }}
+    >
+      <div className="flex items-start justify-between">
+        <span className="font-mono text-[11px] font-semibold uppercase tracking-widest text-haze">
+          {label}
+        </span>
+        <span className="text-haze transition-colors group-hover:text-signal">
+          <Icon name={icon} size={16} />
+        </span>
+      </div>
+
+      <div className="mt-3 font-display text-4xl font-semibold tnum text-ink">
+        {value}
+      </div>
+
+      <div
+        className="mt-4 h-1.5 overflow-hidden rounded-full bg-brand-softer"
+        role="progressbar"
+        aria-valuenow={Math.round(pct)}
+        aria-valuemin={0}
+        aria-valuemax={100}
+        aria-label={label}
+      >
+        <div
+          className="h-full rounded-full transition-all duration-700"
+          style={{ width: `${pct}%`, background: color }}
+        />
+      </div>
+
+      <p className="mt-2.5 font-mono text-[11px] uppercase tracking-wider tnum text-haze">
+        {footnote}
+      </p>
+    </div>
+  );
+};
 
 export const TenantDashboard: React.FC = () => {
   const {
@@ -14,201 +85,128 @@ export const TenantDashboard: React.FC = () => {
   const loading = usageLoading || aiLoading;
 
   if (loading) {
-    return <div className="text-ink/60">Loading usage...</div>;
+    return (
+      <div className="flex items-center gap-3 py-6 text-haze">
+        <span className="h-4 w-4 animate-spin rounded-full border-2 border-line border-t-signal" />
+        <span className="font-mono text-xs uppercase tracking-widest">
+          Loading usage…
+        </span>
+      </div>
+    );
   }
 
   if (usageError || !usage) {
-    return <div className="text-ink/60">No usage data available</div>;
+    return (
+      <div className="flex flex-col items-center gap-2 py-10 text-center">
+        <Icon name="alert" size={22} className="text-haze" />
+        <p className="text-sm font-medium text-ink">Usage data didn't load</p>
+        <p className="max-w-xs text-sm text-haze">
+          Reload the page to try again.
+        </p>
+      </div>
+    );
   }
 
-  const getUsageColor = (used: number, limit: number) => {
-    const percentage = limit ? (used / limit) * 100 : 0;
-    if (percentage >= 90) return "bg-red-400";
-    if (percentage >= 75) return "bg-amber-400";
-    return "bg-accent";
-  };
+  const aiPct = usage.ai_requests_limit
+    ? usage.ai_requests_used / usage.ai_requests_limit
+    : 0;
 
   return (
     <div className="space-y-8">
-      <div className="space-y-2">
-        <h2 className="text-2xl font-semibold text-ink">Usage Dashboard</h2>
-        <p className="text-ink/70">
-          Plan: <span className="font-medium capitalize">{usage.plan}</span>
-        </p>
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        <div>
+          <h2 className="font-display text-xl font-semibold text-ink">
+            This month
+          </h2>
+          <p className="eyebrow mt-0.5">what the team has used</p>
+        </div>
+        <span className="rounded bg-moss/15 px-2 py-1 font-mono text-[11px] font-semibold uppercase tracking-widest text-moss">
+          {usage.plan} plan
+        </span>
       </div>
 
-      {/* AI Usage */}
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
-        <div className="bg-white/80 backdrop-blur rounded-2xl shadow-soft border border-brand/15 p-6">
-          <div className="flex items-center justify-between mb-3">
-            <h3 className="text-sm font-semibold text-ink/70 uppercase tracking-wide">
-              AI Requests
-            </h3>
-            <span className="text-2xl">🤖</span>
-          </div>
-          <div className="text-3xl font-semibold text-ink mb-3">
-            {usage.ai_requests_used.toLocaleString()}
-          </div>
-          <div className="flex items-center gap-2">
-            <div className="flex-1 bg-brand-softer/60 rounded-full h-2">
-              <div
-                className={`h-2 rounded-full transition-all ${getUsageColor(
-                  usage.ai_requests_used,
-                  usage.ai_requests_limit
-                )}`}
-                style={{
-                  width: `${Math.min(
-                    (usage.ai_requests_used / usage.ai_requests_limit) * 100,
-                    100
-                  )}%`,
-                }}
-              />
-            </div>
-          </div>
-          <p className="mt-3 text-sm text-ink/60">
-            {usage.ai_requests_remaining.toLocaleString()} remaining of{" "}
-            {usage.ai_requests_limit.toLocaleString()}
-          </p>
-        </div>
-
-        {/* Storage */}
-        <div className="bg-white/80 backdrop-blur rounded-2xl shadow-soft border border-brand/15 p-6">
-          <div className="flex items-center justify-between mb-3">
-            <h3 className="text-sm font-semibold text-ink/70 uppercase tracking-wide">
-              Storage
-            </h3>
-            <span className="text-2xl">💾</span>
-          </div>
-          <div className="text-3xl font-semibold text-ink mb-3">
-            {(usage.storage_used_mb / 1000).toFixed(1)} GB
-          </div>
-          <div className="flex items-center gap-2">
-            <div className="flex-1 bg-brand-softer/60 rounded-full h-2">
-              <div
-                className={`h-2 rounded-full transition-all ${getUsageColor(
-                  usage.storage_used_mb,
-                  usage.storage_limit_mb
-                )}`}
-                style={{
-                  width: `${Math.min(
-                    (usage.storage_used_mb / usage.storage_limit_mb) * 100,
-                    100
-                  )}%`,
-                }}
-              />
-            </div>
-          </div>
-          <p className="mt-3 text-sm text-ink/60">
-            of {(usage.storage_limit_mb / 1000).toFixed(0)} GB limit
-          </p>
-        </div>
-
-        {/* Users */}
-        <div className="bg-white/80 backdrop-blur rounded-2xl shadow-soft border border-brand/15 p-6">
-          <div className="flex items-center justify-between mb-3">
-            <h3 className="text-sm font-semibold text-ink/70 uppercase tracking-wide">
-              Team Members
-            </h3>
-            <span className="text-2xl">👥</span>
-          </div>
-          <div className="text-3xl font-semibold text-ink mb-3">
-            {usage.total_users.toLocaleString()}
-          </div>
-          <div className="flex items-center gap-2">
-            <div className="flex-1 bg-brand-softer/60 rounded-full h-2">
-              <div
-                className={`h-2 rounded-full transition-all ${getUsageColor(
-                  usage.total_users,
-                  usage.max_users
-                )}`}
-                style={{
-                  width: `${Math.min(
-                    (usage.total_users / usage.max_users) * 100,
-                    100
-                  )}%`,
-                }}
-              />
-            </div>
-          </div>
-          <p className="mt-3 text-sm text-ink/60">
-            of {usage.max_users.toLocaleString()} seats
-          </p>
-        </div>
-
-        {/* Leads */}
-        <div className="bg-white/80 backdrop-blur rounded-2xl shadow-soft border border-brand/15 p-6">
-          <div className="flex items-center justify-between mb-3">
-            <h3 className="text-sm font-semibold text-ink/70 uppercase tracking-wide">
-              Leads
-            </h3>
-            <span className="text-2xl">📊</span>
-          </div>
-          <div className="text-3xl font-semibold text-ink mb-3">
-            {usage.total_leads.toLocaleString()}
-          </div>
-          <div className="flex items-center gap-2">
-            <div className="flex-1 bg-brand-softer/60 rounded-full h-2">
-              <div
-                className={`h-2 rounded-full transition-all ${getUsageColor(
-                  usage.total_leads,
-                  usage.max_leads
-                )}`}
-                style={{
-                  width: `${Math.min(
-                    (usage.total_leads / usage.max_leads) * 100,
-                    100
-                  )}%`,
-                }}
-              />
-            </div>
-          </div>
-          <p className="mt-3 text-sm text-ink/60">
-            of {usage.max_leads.toLocaleString()} limit
-          </p>
-        </div>
+      <div className="grid grid-cols-1 gap-5 md:grid-cols-2 lg:grid-cols-4">
+        <UsageMeter
+          label="AI requests"
+          icon="ai"
+          value={usage.ai_requests_used.toLocaleString()}
+          used={usage.ai_requests_used}
+          limit={usage.ai_requests_limit}
+          footnote={`${usage.ai_requests_remaining.toLocaleString()} left of ${usage.ai_requests_limit.toLocaleString()}`}
+          delay={0}
+        />
+        <UsageMeter
+          label="Storage"
+          icon="database"
+          value={`${(usage.storage_used_mb / 1000).toFixed(1)} GB`}
+          used={usage.storage_used_mb}
+          limit={usage.storage_limit_mb}
+          footnote={`of ${(usage.storage_limit_mb / 1000).toFixed(0)} GB`}
+          delay={60}
+        />
+        <UsageMeter
+          label="Team members"
+          icon="team"
+          value={usage.total_users.toLocaleString()}
+          used={usage.total_users}
+          limit={usage.max_users}
+          footnote={`of ${usage.max_users.toLocaleString()} seats`}
+          delay={120}
+        />
+        <UsageMeter
+          label="Leads"
+          icon="leads"
+          value={usage.total_leads.toLocaleString()}
+          used={usage.total_leads}
+          limit={usage.max_leads}
+          footnote={`of ${usage.max_leads.toLocaleString()} limit`}
+          delay={180}
+        />
       </div>
 
-      {/* AI Usage by Type */}
       {aiUsage?.usage_by_type?.length ? (
-        <div className="bg-white/85 backdrop-blur rounded-2xl shadow-soft border border-brand/15 p-6">
-          <h3 className="text-lg font-semibold text-ink mb-4">
-            AI Usage by Feature
+        <section className="rounded-xl border border-line bg-card p-6 shadow-soft">
+          <h3 className="font-display text-lg font-semibold text-ink">
+            AI usage by feature
           </h3>
-          <div className="space-y-3">
+          <p className="eyebrow mt-0.5">requests this period</p>
+          <ul className="mt-4 divide-y divide-line">
             {aiUsage.usage_by_type.map((item: any, index: number) => (
-              <div
+              <li
                 key={index}
-                className="flex items-center justify-between border-b border-brand/10 pb-3 last:border-none last:pb-0"
+                className="flex items-center justify-between py-2.5"
               >
-                <span className="text-sm text-ink/70 capitalize">
+                <span className="text-sm capitalize text-ink-soft">
                   {item.type.replace(/_/g, " ")}
                 </span>
-                <span className="text-sm font-medium text-ink">
-                  {item.count} requests
+                <span className="font-mono text-sm font-semibold tnum text-ink">
+                  {item.count}
                 </span>
-              </div>
+              </li>
             ))}
-          </div>
-        </div>
+          </ul>
+        </section>
       ) : null}
 
-      {/* Upgrade Prompt */}
-      {usage.ai_requests_used / usage.ai_requests_limit > 0.8 && (
-        <div className="bg-gradient-to-r from-brand-softer via-white to-surface border border-brand/20 rounded-2xl p-6 shadow-soft">
-          <h3 className="text-lg font-semibold text-ink mb-2">
-            ⚡ Running Low on AI Credits
-          </h3>
-          <p className="text-ink/70 mb-4">
-            You've used{" "}
-            {Math.round(
-              (usage.ai_requests_used / usage.ai_requests_limit) * 100
-            )}
-            % of your monthly AI quota. Upgrade your plan for more.
-          </p>
-          <button className="px-6 py-2 rounded-xl bg-gradient-to-r from-accent to-brand text-white shadow-soft hover:shadow-card transition">
-            Upgrade Plan
-          </button>
-        </div>
+      {aiPct > 0.8 && (
+        <section className="relative overflow-hidden rounded-xl border border-signal/30 bg-signal/5 p-6">
+          <span className="absolute inset-y-0 left-0 w-1 bg-signal" />
+          <div className="flex items-start gap-3">
+            <Icon name="bolt" size={18} className="mt-0.5 text-signal-deep" />
+            <div>
+              <h3 className="font-display text-lg font-semibold text-ink">
+                You're close to the AI limit
+              </h3>
+              <p className="mt-1 max-w-xl text-sm text-ink-soft">
+                {Math.round(aiPct * 100)}% of this month's AI requests are
+                spent. Upgrade to keep enrichment and email drafting running.
+              </p>
+              <button className="mt-4 inline-flex items-center gap-2 rounded-lg bg-signal px-4 py-2.5 text-sm font-semibold text-white shadow-signal transition hover:bg-signal-deep">
+                Upgrade plan
+              </button>
+            </div>
+          </div>
+        </section>
       )}
     </div>
   );

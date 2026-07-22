@@ -7,6 +7,8 @@ import { AIInsightsPanel } from "../components/AIInsightsPanel";
 import { AIFeaturesPanel } from "../components/AIFeaturesPanel";
 import { WebLeadFinder } from "../components/WebLeadFinder";
 import { LeadImportPanel } from "../components/LeadImportPanel";
+import { Icon } from "../components/Icon";
+import { TierMeter } from "../components/TierMeter";
 import {
   useLeads,
   useCreateLead,
@@ -15,6 +17,16 @@ import {
 } from "../hooks/useLeadsQuery";
 import { LeadCreate, LeadUpdate, Lead } from "../types/Lead";
 import { aiService } from "../services/aiService";
+
+const statusChip: Record<string, string> = {
+  NEW: "bg-brand-softer text-ink-soft",
+  CONTACTED: "bg-moss/15 text-moss",
+  QUALIFIED: "bg-moss/15 text-moss",
+  DEMO_BOOKED: "bg-signal/15 text-signal-deep",
+  PILOT: "bg-signal/15 text-signal-deep",
+  CONVERTED: "bg-moss text-white",
+  LOST: "bg-haze/15 text-haze",
+};
 
 export const LeadsPage: React.FC = () => {
   const { data, isLoading, error } = useLeads();
@@ -75,19 +87,12 @@ export const LeadsPage: React.FC = () => {
     setIsSearching(true);
     try {
       const result = await aiService.searchLeads(searchQuery);
-      console.log("AI Search Result:", result);
-
       if (result.success && result.data) {
         const leadIds = result.data.matching_lead_ids || [];
         const explanation = result.data.explanation || "";
-
-        console.log("Matching Lead IDs:", leadIds);
-        console.log("Explanation:", explanation);
-
         setSearchResults(leadIds);
         setSearchExplanation(explanation);
         setCurrentPage(1);
-
         if (leadIds.length === 0) {
           alert(`No leads found matching: "${searchQuery}"\n\n${explanation}`);
         }
@@ -98,9 +103,7 @@ export const LeadsPage: React.FC = () => {
       }
     } catch (error) {
       console.error("AI search error:", error);
-      alert(
-        "Failed to perform AI search. Please check the console for details."
-      );
+      alert("Failed to perform AI search. Please check the console for details.");
       setSearchResults(null);
       setSearchExplanation("");
     } finally {
@@ -116,9 +119,7 @@ export const LeadsPage: React.FC = () => {
   };
 
   const filteredLeads = useMemo(() => {
-    if (searchResults === null) {
-      return leads;
-    }
+    if (searchResults === null) return leads;
     return leads.filter((lead) => searchResults.includes(lead.id));
   }, [leads, searchResults]);
 
@@ -130,9 +131,7 @@ export const LeadsPage: React.FC = () => {
   const totalPages = Math.max(1, Math.ceil(totalFiltered / pageSize));
 
   useEffect(() => {
-    if (currentPage > totalPages) {
-      setCurrentPage(totalPages);
-    }
+    if (currentPage > totalPages) setCurrentPage(totalPages);
   }, [currentPage, totalPages]);
 
   const startIndex = (currentPage - 1) * pageSize;
@@ -140,10 +139,13 @@ export const LeadsPage: React.FC = () => {
 
   if (isLoading) {
     return (
-      <div className="flex min-h-screen bg-surface">
+      <div className="flex min-h-screen bg-canvas">
         <Sidebar />
-        <div className="flex-1 p-10 flex items-center justify-center">
-          <div className="text-lg text-ink/60">Loading leads...</div>
+        <div className="flex flex-1 flex-col items-center justify-center gap-3 text-haze">
+          <span className="h-6 w-6 animate-spin rounded-full border-2 border-line border-t-signal" />
+          <span className="font-mono text-xs uppercase tracking-widest">
+            Loading leads…
+          </span>
         </div>
       </div>
     );
@@ -151,180 +153,178 @@ export const LeadsPage: React.FC = () => {
 
   if (error) {
     return (
-      <div className="flex min-h-screen bg-surface">
+      <div className="flex min-h-screen bg-canvas">
         <Sidebar />
         <div className="flex-1 p-10">
-          <div className="bg-red-50 border border-red-200 text-red-700 px-4 py-3 rounded-xl shadow-sm">
-            Error loading leads. Please try again.
+          <div className="rounded-lg border border-signal/25 bg-signal/[0.06] px-4 py-3 text-signal-deep">
+            Couldn't load leads. Refresh to try again.
           </div>
         </div>
       </div>
     );
   }
 
+  const thClass =
+    "px-6 py-3 text-left font-mono text-[10px] font-semibold uppercase tracking-widest text-haze";
+
   return (
-    <div className="flex min-h-screen bg-surface">
+    <div className="flex min-h-screen bg-canvas">
       <Sidebar />
-      <div className="flex-1 p-4 lg:p-10 space-y-8 max-w-full overflow-x-hidden">
-        <div className="flex flex-wrap justify-between items-center gap-4">
-          <h1 className="text-3xl font-semibold text-ink">
-            Leads <span className="text-ink/60 text-xl">({total})</span>
-          </h1>
-          <div className="flex gap-2">
+      <main className="max-w-full flex-1 overflow-x-hidden px-5 py-8 lg:px-10">
+        {/* Header */}
+        <header className="flex flex-wrap items-end justify-between gap-4">
+          <div>
+            <p className="font-mono text-[11px] uppercase tracking-widest text-haze">
+              Pipeline
+            </p>
+            <h1 className="mt-2 flex items-baseline gap-3 font-display text-3xl font-semibold tracking-tight text-ink">
+              Leads
+              <span className="font-mono text-base font-medium tnum text-haze">
+                {total}
+              </span>
+            </h1>
+          </div>
+          <div className="flex flex-wrap gap-2">
             <Button
               variant="secondary"
               onClick={() => setShowImportPanel(!showImportPanel)}
             >
-              📥 {showImportPanel ? "Hide Import" : "Import Leads"}
+              <Icon name="import" size={16} />
+              {showImportPanel ? "Hide import" : "Import"}
             </Button>
-            <Button
-              variant="secondary"
-              onClick={() => setIsWebLeadFinderOpen(true)}
-            >
-              🌐 Find New Leads
+            <Button variant="secondary" onClick={() => setIsWebLeadFinderOpen(true)}>
+              <Icon name="globe" size={16} />
+              Find new leads
             </Button>
-            <Button onClick={() => setIsModalOpen(true)}>+ Create Lead</Button>
+            <Button onClick={() => setIsModalOpen(true)}>
+              <Icon name="plus" size={16} />
+              Create lead
+            </Button>
           </div>
-        </div>
+        </header>
 
-        {/* Lead Import Panel */}
         {showImportPanel && (
-          <div className="mb-6">
+          <div className="mt-6">
             <LeadImportPanel />
           </div>
         )}
 
-        {/* AI Search Bar */}
-        <div className="bg-white/80 backdrop-blur rounded-2xl shadow-soft border border-brand/15 p-6">
-          <div className="flex gap-3 flex-wrap">
-            <div className="flex-1 relative">
+        {/* AI search */}
+        <div className="mt-6 rounded-xl border border-line bg-card p-4 shadow-soft">
+          <div className="flex flex-wrap gap-3">
+            <div className="relative flex-1">
+              <span className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-haze">
+                <Icon name="ai" size={17} />
+              </span>
               <input
                 type="text"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 onKeyPress={(e) => e.key === "Enter" && handleAISearch()}
-                placeholder="🤖 AI Search: Try 'high-value enterprise leads' or 'new leads from website'"
-                className="w-full px-4 py-3 rounded-xl border border-brand/20 bg-white/80 focus:outline-none focus:ring-2 focus:ring-accent focus:border-accent text-ink"
+                placeholder="Ask AI — “high-value enterprise leads”, “new from website”…"
+                className="w-full rounded-lg border border-line bg-canvas py-2.5 pl-10 pr-10 text-sm text-ink transition focus:border-signal focus:outline-none focus:ring-2 focus:ring-signal/20"
                 disabled={isSearching}
               />
               {isSearching && (
-                <div className="absolute right-3 top-3">
-                  <div className="animate-spin h-5 w-5 border-2 border-accent border-t-transparent rounded-full"></div>
+                <div className="absolute right-3 top-1/2 -translate-y-1/2">
+                  <div className="h-4 w-4 animate-spin rounded-full border-2 border-line border-t-signal" />
                 </div>
               )}
             </div>
             <Button onClick={handleAISearch} disabled={isSearching}>
-              {isSearching ? "Searching..." : "Search"}
+              {isSearching ? "Searching…" : "Search"}
             </Button>
             {searchResults !== null && (
-              <Button variant="secondary" onClick={clearSearch}>
+              <Button variant="ghost" onClick={clearSearch}>
                 Clear
               </Button>
             )}
           </div>
           {searchExplanation && (
-            <div className="mt-4 p-4 bg-brand-softer/50 border border-brand/20 rounded-xl">
-              <p className="text-sm text-ink/80">
-                <span className="font-semibold">
-                  AI Found {searchResults?.length || 0} leads:
-                </span>{" "}
-                {searchExplanation}
-              </p>
+            <div className="mt-3 rounded-lg border border-moss/20 bg-moss/[0.06] px-4 py-3 text-sm text-ink-soft">
+              <span className="font-semibold text-moss">
+                {searchResults?.length || 0} matched:
+              </span>{" "}
+              {searchExplanation}
             </div>
           )}
         </div>
 
-        <div className="bg-white/90 backdrop-blur rounded-2xl shadow-card border border-brand/15 overflow-hidden">
+        {/* Table */}
+        <div className="mt-6 overflow-hidden rounded-xl border border-line bg-card shadow-card">
           <div className="overflow-x-auto">
             <table className="w-full">
-              <thead className="bg-brand-softer/60">
-                <tr>
-                  <th className="px-6 py-3 text-left text-xs font-semibold tracking-wide text-ink/70 uppercase">
-                    Name
-                  </th>
-                  <th className="px-6 py-3 text-left text-xs font-semibold tracking-wide text-ink/70 uppercase">
-                    Email
-                  </th>
-                  <th className="px-6 py-3 text-left text-xs font-semibold tracking-wide text-ink/70 uppercase">
-                    Phone
-                  </th>
-                  <th className="px-6 py-3 text-left text-xs font-semibold tracking-wide text-ink/70 uppercase">
-                    Source
-                  </th>
-                  <th className="px-6 py-3 text-left text-xs font-semibold tracking-wide text-ink/70 uppercase">
-                    Score
-                  </th>
-                  <th className="px-6 py-3 text-left text-xs font-semibold tracking-wide text-ink/70 uppercase">
-                    Status
-                  </th>
-                  <th className="px-6 py-3 text-left text-xs font-semibold tracking-wide text-ink/70 uppercase">
-                    Assigned
-                  </th>
-                  <th className="px-6 py-3 text-left text-xs font-semibold tracking-wide text-ink/70 uppercase">
-                    Actions
-                  </th>
+              <thead>
+                <tr className="border-b border-line bg-brand-softer/40">
+                  <th className={thClass}>Signal</th>
+                  <th className={thClass}>Name</th>
+                  <th className={thClass}>Email</th>
+                  <th className={thClass}>Phone</th>
+                  <th className={thClass}>Source</th>
+                  <th className={thClass}>Score</th>
+                  <th className={thClass}>Status</th>
+                  <th className={thClass}>Assigned</th>
+                  <th className={`${thClass} text-right`}>Actions</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-brand/10">
+              <tbody className="divide-y divide-line">
                 {totalFiltered === 0 && searchResults !== null ? (
                   <tr>
-                    <td
-                      colSpan={8}
-                      className="px-6 py-8 text-center text-ink/60"
-                    >
+                    <td colSpan={9} className="px-6 py-12 text-center">
                       <div className="flex flex-col items-center gap-2">
-                        <span className="text-lg">
-                          🔍 No leads match your search
+                        <Icon name="search" size={24} className="text-haze" />
+                        <span className="text-sm font-medium text-ink">
+                          No leads match your search
                         </span>
-                        <span className="text-sm">
-                          Try a different search query or clear the search
+                        <span className="text-sm text-haze">
+                          Try a different query, or clear the search.
                         </span>
                       </div>
                     </td>
                   </tr>
                 ) : totalFiltered === 0 ? (
                   <tr>
-                    <td
-                      colSpan={8}
-                      className="px-6 py-8 text-center text-ink/60"
-                    >
-                      No leads yet. Create your first lead!
+                    <td colSpan={9} className="px-6 py-12 text-center">
+                      <div className="flex flex-col items-center gap-2">
+                        <Icon name="leads" size={24} className="text-haze" />
+                        <span className="text-sm font-medium text-ink">
+                          No leads yet
+                        </span>
+                        <span className="text-sm text-haze">
+                          Create one, or run Find new leads to fill the pipeline.
+                        </span>
+                      </div>
                     </td>
                   </tr>
                 ) : null}
                 {displayedLeads.map((lead) => (
                   <tr
                     key={lead.id}
-                    className="hover:bg-brand-softer/40 transition-colors cursor-pointer"
+                    className="cursor-pointer transition-colors hover:bg-brand-softer/40"
                     onClick={() => (window.location.href = `/leads/${lead.id}`)}
                   >
-                    <td className="px-6 py-4 whitespace-nowrap text-ink font-medium">
+                    <td className="px-6 py-4">
+                      <TierMeter score={lead.lead_score} />
+                    </td>
+                    <td className="whitespace-nowrap px-6 py-4 font-medium text-ink">
                       {lead.name}
                     </td>
-                    <td className="px-6 py-4 whitespace-nowrap text-ink/70">
+                    <td className="whitespace-nowrap px-6 py-4 font-mono text-xs text-ink-soft">
                       {lead.email}
                     </td>
-                    <td className="px-6 py-4 whitespace-nowrap text-ink/70">
+                    <td className="whitespace-nowrap px-6 py-4 font-mono text-xs text-ink-soft">
                       {lead.phone}
                     </td>
-                    <td className="px-6 py-4 whitespace-nowrap text-ink/70 capitalize">
+                    <td className="whitespace-nowrap px-6 py-4 text-sm capitalize text-ink-soft">
                       {lead.source.replace("_", " ")}
                     </td>
-                    <td className="px-6 py-4 whitespace-nowrap">
-                      <span
-                        className={`font-bold ${
-                          lead.lead_score >= 80
-                            ? "text-green-600"
-                            : lead.lead_score >= 60
-                            ? "text-yellow-600"
-                            : "text-red-600"
-                        }`}
-                      >
+                    <td className="whitespace-nowrap px-6 py-4">
+                      <span className="font-mono text-sm font-semibold tnum text-ink">
                         {lead.lead_score}
                       </span>
                     </td>
                     <td
-                      className="px-6 py-4 whitespace-nowrap"
+                      className="whitespace-nowrap px-6 py-4"
                       onClick={(e) => e.stopPropagation()}
                     >
                       <select
@@ -332,55 +332,60 @@ export const LeadsPage: React.FC = () => {
                         onChange={(e) =>
                           handleUpdateStatus(lead.id, e.target.value)
                         }
-                        className="px-3 py-2 border border-brand/30 rounded-lg text-sm bg-white/80 focus:outline-none focus:ring-2 focus:ring-accent"
+                        className={`cursor-pointer rounded-md border-0 px-2.5 py-1 text-xs font-semibold uppercase tracking-wide focus:outline-none focus:ring-2 focus:ring-signal/30 ${
+                          statusChip[lead.status] || "bg-brand-softer text-ink"
+                        }`}
                       >
-                        <option value="NEW">NEW</option>
-                        <option value="CONTACTED">CONTACTED</option>
-                        <option value="QUALIFIED">QUALIFIED</option>
-                        <option value="DEMO_BOOKED">DEMO BOOKED</option>
-                        <option value="PILOT">PILOT</option>
-                        <option value="CONVERTED">CONVERTED</option>
-                        <option value="LOST">LOST</option>
+                        <option value="NEW">New</option>
+                        <option value="CONTACTED">Contacted</option>
+                        <option value="QUALIFIED">Qualified</option>
+                        <option value="DEMO_BOOKED">Demo booked</option>
+                        <option value="PILOT">Pilot</option>
+                        <option value="CONVERTED">Converted</option>
+                        <option value="LOST">Lost</option>
                       </select>
                     </td>
-                    <td className="px-6 py-4 whitespace-nowrap text-ink/70 text-sm">
-                      {lead.assigned_to
-                        ? `User #${lead.assigned_to}`
-                        : "Unassigned"}
+                    <td className="whitespace-nowrap px-6 py-4 text-sm text-ink-soft">
+                      {lead.assigned_to ? `#${lead.assigned_to}` : "—"}
                     </td>
                     <td
-                      className="px-6 py-4 whitespace-nowrap space-x-2"
+                      className="whitespace-nowrap px-6 py-4 text-right"
                       onClick={(e) => e.stopPropagation()}
                     >
-                      <Button
-                        onClick={() => setSelectedLead(lead)}
-                        className="text-sm px-3 py-1"
-                      >
-                        View
-                      </Button>
-                      <Button
-                        variant="danger"
-                        onClick={() => handleDeleteLead(lead.id)}
-                        className="text-sm px-3 py-1"
-                      >
-                        Delete
-                      </Button>
+                      <div className="flex justify-end gap-2">
+                        <Button
+                          variant="secondary"
+                          onClick={() => setSelectedLead(lead)}
+                          className="px-3 py-1.5 text-xs"
+                        >
+                          View
+                        </Button>
+                        <Button
+                          variant="danger"
+                          onClick={() => handleDeleteLead(lead.id)}
+                          className="px-3 py-1.5 text-xs"
+                        >
+                          Delete
+                        </Button>
+                      </div>
                     </td>
                   </tr>
                 ))}
               </tbody>
             </table>
           </div>
-          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 px-6 py-4 border-t border-brand/10 bg-white/70">
-            <div className="flex items-center gap-3 text-sm text-ink/70">
-              <span>Rows per page:</span>
+
+          {/* Pagination */}
+          <div className="flex flex-col gap-3 border-t border-line bg-brand-softer/30 px-6 py-4 sm:flex-row sm:items-center sm:justify-between">
+            <div className="flex items-center gap-3 font-mono text-xs text-haze">
+              <span className="uppercase tracking-wider">Rows</span>
               <select
                 value={pageSize}
                 onChange={(event) => {
                   setPageSize(Number(event.target.value));
                   setCurrentPage(1);
                 }}
-                className="px-3 py-1.5 border border-brand/20 rounded-lg bg-white/80 focus:outline-none focus:ring-2 focus:ring-accent"
+                className="rounded-md border border-line bg-card px-2 py-1 text-ink focus:outline-none focus:ring-2 focus:ring-signal/30"
               >
                 {pageSizeOptions.map((option) => (
                   <option key={option} value={option}>
@@ -388,10 +393,9 @@ export const LeadsPage: React.FC = () => {
                   </option>
                 ))}
               </select>
-              <span>
-                Showing {totalFiltered === 0 ? 0 : startIndex + 1}–
-                {Math.min(startIndex + pageSize, totalFiltered)} of{" "}
-                {totalFiltered}
+              <span className="tnum">
+                {totalFiltered === 0 ? 0 : startIndex + 1}–
+                {Math.min(startIndex + pageSize, totalFiltered)} of {totalFiltered}
               </span>
             </div>
             <div className="flex items-center gap-2">
@@ -399,25 +403,25 @@ export const LeadsPage: React.FC = () => {
                 type="button"
                 onClick={() => setCurrentPage((prev) => Math.max(prev - 1, 1))}
                 disabled={currentPage === 1}
-                className="px-3 py-1.5 rounded-lg border border-brand/20 bg-white/80 text-sm text-ink/70 disabled:opacity-50 disabled:cursor-not-allowed hover:bg-brand-softer/50"
+                className="flex h-8 w-8 items-center justify-center rounded-md border border-line bg-card text-ink-soft transition hover:border-moss/40 disabled:opacity-40"
+                aria-label="Previous page"
               >
-                Previous
+                <Icon name="chevron-left" size={16} />
               </button>
-              <div className="flex items-center gap-1 text-sm text-ink/70">
-                <span>Page</span>
-                <span className="font-semibold text-ink">{currentPage}</span>
-                <span>of</span>
-                <span className="font-semibold text-ink">{totalPages}</span>
-              </div>
+              <span className="font-mono text-xs text-ink-soft">
+                <span className="font-semibold text-ink tnum">{currentPage}</span>
+                <span className="text-haze"> / {totalPages}</span>
+              </span>
               <button
                 type="button"
                 onClick={() =>
                   setCurrentPage((prev) => Math.min(prev + 1, totalPages))
                 }
                 disabled={currentPage === totalPages || totalFiltered === 0}
-                className="px-3 py-1.5 rounded-lg border border-brand/20 bg-white/80 text-sm text-ink/70 disabled:opacity-50 disabled:cursor-not-allowed hover:bg-brand-softer/50"
+                className="flex h-8 w-8 items-center justify-center rounded-md border border-line bg-card text-ink-soft transition hover:border-moss/40 disabled:opacity-40"
+                aria-label="Next page"
               >
-                Next
+                <Icon name="chevron-right" size={16} />
               </button>
             </div>
           </div>
@@ -426,7 +430,7 @@ export const LeadsPage: React.FC = () => {
         <Modal
           isOpen={isModalOpen}
           onClose={() => setIsModalOpen(false)}
-          title="Create New Lead"
+          title="Create new lead"
         >
           <LeadForm
             onSubmit={handleCreateLead}
@@ -437,68 +441,50 @@ export const LeadsPage: React.FC = () => {
         <Modal
           isOpen={!!selectedLead}
           onClose={() => setSelectedLead(null)}
-          title={`Lead Details: ${selectedLead?.name || ""}`}
+          title={`Lead: ${selectedLead?.name || ""}`}
           size="lg"
           height="short"
         >
           {selectedLead && (
             <div className="space-y-6">
+              <div className="flex items-center gap-3 rounded-lg border border-line bg-brand-softer/40 px-4 py-3">
+                <TierMeter score={selectedLead.lead_score} size="md" />
+                <span className="font-mono text-xs uppercase tracking-wider text-haze">
+                  score {selectedLead.lead_score}/100
+                </span>
+              </div>
               <div className="grid grid-cols-2 gap-4">
-                <div>
-                  <label className="block text-sm font-medium text-ink/70 mb-1">
-                    Email
-                  </label>
-                  <p className="text-ink">{selectedLead.email}</p>
-                </div>
-                <div>
-                  <label className="block text-sm font-medium text-ink/70 mb-1">
-                    Phone
-                  </label>
-                  <p className="text-ink">{selectedLead.phone || "N/A"}</p>
-                </div>
-                <div>
-                  <label className="block text-sm font-medium text-ink/70 mb-1">
-                    Source
-                  </label>
-                  <p className="text-ink">{selectedLead.source}</p>
-                </div>
-                <div>
-                  <label className="block text-sm font-medium text-ink/70 mb-1">
-                    Status
-                  </label>
-                  <p className="text-ink">{selectedLead.status}</p>
-                </div>
-                {selectedLead.company_size && (
-                  <div>
-                    <label className="block text-sm font-medium text-ink/70 mb-1">
-                      Company Size
+                {[
+                  ["Email", selectedLead.email],
+                  ["Phone", selectedLead.phone || "N/A"],
+                  ["Source", selectedLead.source],
+                  ["Status", selectedLead.status],
+                  ...(selectedLead.company_size
+                    ? [["Company size", String(selectedLead.company_size)]]
+                    : []),
+                ].map(([label, value]) => (
+                  <div key={label}>
+                    <label className="mb-1 block font-mono text-[10px] font-semibold uppercase tracking-widest text-haze">
+                      {label}
                     </label>
-                    <p className="text-ink">{selectedLead.company_size}</p>
+                    <p className="text-ink">{value}</p>
                   </div>
-                )}
-                {selectedLead.lead_score && (
-                  <div>
-                    <label className="block text-sm font-medium text-ink/70 mb-1">
-                      Lead Score
-                    </label>
-                    <p className="text-ink">{selectedLead.lead_score}/100</p>
-                  </div>
-                )}
+                ))}
               </div>
 
               {selectedLead.notes && (
                 <div>
-                  <label className="block text-sm font-medium text-ink/70 mb-1">
+                  <label className="mb-1 block font-mono text-[10px] font-semibold uppercase tracking-widest text-haze">
                     Notes
                   </label>
-                  <p className="text-ink whitespace-pre-wrap">
+                  <p className="whitespace-pre-wrap text-ink">
                     {selectedLead.notes}
                   </p>
                 </div>
               )}
 
-              <div className="border-t border-brand/15 pt-6">
-                <h3 className="text-lg font-semibold text-ink mb-4">
+              <div className="border-t border-line pt-6">
+                <h3 className="mb-4 font-display text-lg font-semibold text-ink">
                   AI Insights
                 </h3>
                 <AIInsightsPanel
@@ -507,8 +493,8 @@ export const LeadsPage: React.FC = () => {
                 />
               </div>
 
-              <div className="border-t border-brand/15 pt-6">
-                <h3 className="text-lg font-semibold text-ink mb-4">
+              <div className="border-t border-line pt-6">
+                <h3 className="mb-4 font-display text-lg font-semibold text-ink">
                   Advanced AI Features
                 </h3>
                 <AIFeaturesPanel leadId={selectedLead.id} />
@@ -520,13 +506,13 @@ export const LeadsPage: React.FC = () => {
         <Modal
           isOpen={isWebLeadFinderOpen}
           onClose={() => setIsWebLeadFinderOpen(false)}
-          title="🌐 Find New Leads with AI"
+          title="Find new leads with AI"
           size="xl"
           height="tall"
         >
           <WebLeadFinder onClose={() => setIsWebLeadFinderOpen(false)} />
         </Modal>
-      </div>
+      </main>
     </div>
   );
 };
