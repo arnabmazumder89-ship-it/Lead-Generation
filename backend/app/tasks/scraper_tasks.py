@@ -10,6 +10,7 @@ from ..models.scraper import Scraper, ScraperRun
 from ..models.lead import Lead
 from ..services.web_scraper_service import WebScraperService
 from ..core.cache import cache, CacheKeys
+from ..core.time_utils import utcnow
 
 
 class DatabaseTask(Task):
@@ -57,7 +58,7 @@ def run_scraper_task(self, scraper_id: int, tenant_id: int, user_id: int, max_pa
     run = ScraperRun(
         scraper_id=scraper_id,
         status="running",
-        started_at=datetime.utcnow(),
+        started_at=utcnow(),
         leads_found=0,
         leads_imported=0
     )
@@ -120,12 +121,12 @@ def run_scraper_task(self, scraper_id: int, tenant_id: int, user_id: int, max_pa
         
         # Update run as successful
         run.status = "completed"
-        run.completed_at = datetime.utcnow()
+        run.completed_at = utcnow()
         run.leads_imported = imported_count
         run.error_message = None
         
         # Update scraper stats
-        scraper.last_run = datetime.utcnow()
+        scraper.last_run = utcnow()
         scraper.total_runs += 1
         scraper.total_leads_found += len(results)
         scraper.total_leads_imported += imported_count
@@ -147,7 +148,7 @@ def run_scraper_task(self, scraper_id: int, tenant_id: int, user_id: int, max_pa
     except Exception as e:
         # Update run as failed
         run.status = "failed"
-        run.completed_at = datetime.utcnow()
+        run.completed_at = utcnow()
         run.error_message = str(e)
         db.commit()
         
@@ -186,7 +187,7 @@ def cleanup_old_scraper_runs() -> Dict:
     db = SessionLocal()
     try:
         from datetime import timedelta
-        cutoff_date = datetime.utcnow() - timedelta(days=30)
+        cutoff_date = utcnow() - timedelta(days=30)
         
         deleted = db.query(ScraperRun).filter(
             ScraperRun.started_at < cutoff_date

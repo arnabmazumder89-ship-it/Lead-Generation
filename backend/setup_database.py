@@ -1,20 +1,22 @@
 """
-Database initialization script.
+Database setup: run the Alembic migrations, then seed.
 
-Creates the PostgreSQL schema from the SQLAlchemy models and seeds the default
-tenant and demo users. Safe to re-run: table creation is checkfirst, seeding is
-idempotent, and index creation uses IF NOT EXISTS.
+    python setup_database.py            # migrate to head + seed
+    python setup_database.py --drop     # tear the schema down first (destructive)
+    python setup_database.py --drop --yes   # no prompt, for scripted/CI use
 
-    python setup_database.py            # create schema + seed
-    python setup_database.py --drop     # drop everything first (destructive)
+Safe to re-run: `upgrade head` is a no-op once current, and seeding is
+idempotent.
 
-This replaced a hand-written CREATE TABLE script that emitted SQLite-only DDL
-(INTEGER PRIMARY KEY AUTOINCREMENT, BOOLEAN DEFAULT 1). The models are now the
-single source of truth for the schema, so the two can no longer drift apart.
+The migrations under alembic/versions are the single source of truth for the
+schema. This script does not call create_all(), so there is no second path that
+could build a subtly different database.
 """
 import argparse
 import sys
 
+from alembic import command
+from alembic.config import Config
 from sqlalchemy import inspect, text
 from sqlalchemy.exc import OperationalError
 
@@ -23,20 +25,7 @@ from app.database.session import SessionLocal, engine
 from app.database.init_db import init_db
 from app import models  # noqa: F401  -- registers every table on Base.metadata
 
-
-# Composite and lookup indexes that the model definitions don't declare.
-# Single-column indexes already covered by index=True on the model are omitted.
-EXTRA_INDEXES = [
-    ("idx_leads_tenant_status", "leads", "tenant_id, status"),
-    ("idx_leads_source", "leads", "source"),
-    ("idx_leads_created_at", "leads", "created_at"),
-    ("idx_activities_lead_created", "activities", "lead_id, created_at"),
-    ("idx_activities_type", "activities", "activity_type"),
-    ("idx_scrapers_tenant", "scrapers", "tenant_id"),
-    ("idx_scrapers_active", "scrapers", "is_active"),
-    ("idx_scraper_runs_scraper", "scraper_runs", "scraper_id"),
-    ("idx_scraper_runs_status", "scraper_runs", "status"),
-]
+ALEMBIC_INI = "alembic.ini"
 
 
 def describe_target() -> str:
@@ -45,22 +34,42 @@ def describe_target() -> str:
     return f"{url.drivername}://{url.username}@{url.host}:{url.port}/{url.database}"
 
 
-def create_indexes() -> None:
-    """Create the extra indexes.
+def alembic_config() -> Config:
+    cfg = Config(ALEMBIC_INI)
+    # env.py reads the URL from app.core.config; keep them in lockstep even if
+    # this script is invoked from somewhere unexpected.
+    cfg.set_main_option("sqlalchemy.url", str(engine.url).replace("%", "%%"))
+    return cfg
 
-    Each statement runs on its own connection in autocommit. On Postgres a
-    failed statement poisons the surrounding transaction, so a single shared
-    transaction would turn one bad index into a cascade of
-    "current transaction is aborted" errors for every index after it.
+
+def enum_type_names() -> list[str]:
+    """Native ENUM type names used by the models, read off the metadata.
+
+    Derived rather than hardcoded so it stays correct as models change.
     """
-    for name, table, columns in EXTRA_INDEXES:
-        sql = f"CREATE INDEX IF NOT EXISTS {name} ON {table} ({columns})"
-        with engine.connect().execution_options(isolation_level="AUTOCOMMIT") as conn:
-            try:
-                conn.execute(text(sql))
-                print(f"  index {name}")
-            except Exception as exc:  # noqa: BLE001 - report and keep going
-                print(f"  SKIPPED {name}: {exc.__class__.__name__}: {exc}")
+    names = set()
+    for table in Base.metadata.tables.values():
+        for column in table.columns:
+            name = getattr(column.type, "name", None)
+            if name and hasattr(column.type, "enums"):
+                names.add(name)
+    return sorted(names)
+
+
+def teardown() -> None:
+    """Remove every object this app owns, whatever state the database is in.
+
+    Deliberately not `alembic downgrade base`: that only works if the database
+    was built by Alembic in the first place. A database created by the older
+    create_all() path has the tables but no alembic_version row, so a downgrade
+    is a silent no-op and the subsequent upgrade dies on `type ... already
+    exists`. Dropping the objects directly handles both cases.
+    """
+    Base.metadata.drop_all(bind=engine)
+    with engine.connect().execution_options(isolation_level="AUTOCOMMIT") as conn:
+        for name in enum_type_names():
+            conn.execute(text(f"DROP TYPE IF EXISTS {name} CASCADE"))
+        conn.execute(text("DROP TABLE IF EXISTS alembic_version"))
 
 
 def main() -> int:
@@ -68,7 +77,18 @@ def main() -> int:
     parser.add_argument(
         "--drop",
         action="store_true",
-        help="drop all tables before creating them (destroys all data)",
+        help="downgrade to base before migrating (destroys all data)",
+    )
+    parser.add_argument(
+        "--yes",
+        action="store_true",
+        help="skip the --drop confirmation prompt",
+    )
+    parser.add_argument(
+        "--stamp",
+        action="store_true",
+        help="adopt an existing pre-Alembic schema: mark it as up to date "
+             "without running migrations (use only if it already matches head)",
     )
     args = parser.parse_args()
 
@@ -80,27 +100,42 @@ def main() -> int:
     except OperationalError as exc:
         print("\nCould not connect to the database.")
         print(f"  {exc.orig}")
-        print("\nIs Postgres running? From the repo root:")
-        print("  docker compose up -d postgres")
+        print("\nIs Postgres running? Either start your local service, or from")
+        print("the repo root: docker compose up -d")
         print(f"\nCurrent DATABASE_URL resolves to: {describe_target()}")
         return 1
 
+    cfg = alembic_config()
+
     if args.drop:
-        confirm = input("Drop ALL tables and data? Type 'yes' to confirm: ")
-        if confirm.strip().lower() != "yes":
-            print("Aborted.")
-            return 1
-        print("\nDropping tables...")
-        Base.metadata.drop_all(bind=engine)
-        print("  dropped")
+        if not args.yes:
+            confirm = input("Drop ALL tables and data? Type 'yes' to confirm: ")
+            if confirm.strip().lower() != "yes":
+                print("Aborted.")
+                return 1
+        print("\nRemoving existing schema...")
+        teardown()
+        print("  schema removed")
 
-    print("\nCreating schema...")
-    Base.metadata.create_all(bind=engine)
-    tables = sorted(inspect(engine).get_table_names())
+    inspector = inspect(engine)
+    existing = set(inspector.get_table_names())
+    unmanaged = existing and "alembic_version" not in existing
+
+    if unmanaged and not args.stamp:
+        print("\nThis database has tables but no alembic_version, so it predates")
+        print("the migrations and cannot be upgraded safely. Either:")
+        print("  python setup_database.py --drop     # rebuild from scratch")
+        print("  python setup_database.py --stamp    # if it already matches head")
+        return 1
+
+    if args.stamp:
+        print("\nStamping as up to date (no DDL run)...")
+        command.stamp(cfg, "head")
+    else:
+        print("\nRunning migrations...")
+        command.upgrade(cfg, "head")
+    tables = sorted(t for t in inspect(engine).get_table_names() if t != "alembic_version")
     print(f"  {len(tables)} tables: {', '.join(tables)}")
-
-    print("\nCreating indexes...")
-    create_indexes()
 
     print("\nSeeding...")
     db = SessionLocal()

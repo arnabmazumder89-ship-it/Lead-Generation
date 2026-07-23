@@ -14,8 +14,12 @@ def _engine_kwargs() -> dict:
     pool. SQLite keeps its old single-file settings so pointing DATABASE_URL at
     a local file still works for a throwaway run.
     """
-    if settings.DATABASE_URL.startswith("sqlite"):
-        return {"connect_args": {"check_same_thread": False}}
+    if not settings.DATABASE_URL.startswith("postgresql"):
+        # SQLite is the only other dialect this app is run against; anything
+        # else gets plain defaults rather than libpq-specific connect_args.
+        if settings.DATABASE_URL.startswith("sqlite"):
+            return {"connect_args": {"check_same_thread": False}}
+        return {}
 
     return {
         "pool_size": settings.DB_POOL_SIZE,
@@ -29,6 +33,10 @@ def _engine_kwargs() -> dict:
         "connect_args": {
             "connect_timeout": 10,
             "application_name": "lead-generation-api",
+            # Pin the session timezone. timestamptz values come back converted
+            # to whatever the session is set to, so without this the API would
+            # emit +05:30 on one host and +00:00 on another for the same row.
+            "options": "-c timezone=UTC",
         },
     }
 

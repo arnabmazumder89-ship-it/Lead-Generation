@@ -2,6 +2,7 @@ from sqlalchemy import Column, Integer, String, DateTime, ForeignKey, Enum as SQ
 from sqlalchemy.orm import relationship
 from datetime import datetime
 import enum
+from ..core.time_utils import utcnow
 from ..database.base import Base
 
 
@@ -34,8 +35,8 @@ class User(Base):
     is_email_verified = Column(Boolean, default=False)
     
     # Timestamps
-    created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
-    last_login_at = Column(DateTime, nullable=True)
+    created_at = Column(DateTime(timezone=True), default=utcnow, nullable=False)
+    last_login_at = Column(DateTime(timezone=True), nullable=True)
     
     # Relationships
     tenant = relationship("Tenant", back_populates="users")

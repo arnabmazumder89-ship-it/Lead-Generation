@@ -3,6 +3,7 @@ from sqlalchemy.orm import Session
 from typing import Optional
 from ..models.user import User
 from ..models.tenant import Tenant
+from .time_utils import utcnow
 
 
 class TenantContext:
@@ -225,7 +226,7 @@ def increment_ai_usage(db: Session, tenant: Tenant, tokens_used: int = 1):
     # Check if usage counter needs reset (monthly)
     if tenant.ai_requests_reset_at:
         next_reset = tenant.ai_requests_reset_at + timedelta(days=30)
-        if datetime.utcnow() > next_reset:
+        if utcnow() > next_reset:
             tenant.reset_ai_usage()
     
     # Increment usage

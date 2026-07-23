@@ -1,6 +1,7 @@
 from sqlalchemy.orm import Session
 from datetime import datetime, timedelta
 from typing import Dict, List
+from ..core.time_utils import utcnow
 from ..models.lead import Lead, LeadStatus
 from ..schemas.analytics import AnalyticsOverview
 
@@ -25,7 +26,7 @@ class AnalyticsService:
         
         # Get time series data (last 30 days)
         time_series = []
-        end_date = datetime.utcnow()
+        end_date = utcnow()
         start_date = end_date - timedelta(days=30)
         
         # Group leads by day
@@ -53,7 +54,7 @@ class AnalyticsService:
     def get_conversion_rate_by_source(db: Session) -> List[Dict]:
         """Get conversion rates grouped by lead source - optimized with single query."""
         from sqlalchemy import func, case
-        
+
         # Single optimized query instead of N+1 queries
         results = db.query(
             Lead.source,

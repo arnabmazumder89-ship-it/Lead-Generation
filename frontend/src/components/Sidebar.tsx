@@ -2,6 +2,7 @@ import React, { useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { useCurrentUser, useLogout } from "../hooks/useAuthQuery";
 import { Icon, IconName } from "./Icon";
+import { Wordmark } from "./Wordmark";
 
 interface NavItem {
   to: string;
@@ -30,7 +31,10 @@ export const Sidebar: React.FC = () => {
   ];
 
   const linkClass = (path: string) =>
-    `group relative flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm transition-all ${
+    // overflow-hidden + nowrap: the label mounts at full width while the rail
+    // is still animating from 80px, so without clipping it wraps on top of the
+    // icon for the length of the transition.
+    `group relative flex items-center gap-3 overflow-hidden whitespace-nowrap rounded-lg px-3 py-2.5 text-sm transition-all ${
       isCollapsed ? "justify-center" : ""
     } ${
       isActive(path)
@@ -46,48 +50,47 @@ export const Sidebar: React.FC = () => {
 
   return (
     <aside
-      className={`sticky top-0 flex h-screen flex-col bg-chrome text-white shadow-chrome transition-all duration-300 ${
+      className={`flex h-full shrink-0 flex-col overflow-hidden bg-chrome text-white shadow-chrome transition-[width] duration-300 ${
         isCollapsed ? "w-20" : "w-64"
       }`}
     >
-      {/* Wordmark */}
+      {/* Identity. Collapsed, the mark and the toggle stack: side by side they
+          don't fit 80px, and the toggle used to be absolutely positioned on top
+          of the mark. */}
       <div
-        className={`flex items-center gap-2 border-b border-chrome-line/60 py-5 ${
-          isCollapsed ? "justify-center px-2" : "px-5"
+        className={`flex border-b border-chrome-line/60 ${
+          isCollapsed
+            ? "flex-col items-center gap-2 px-2 py-4"
+            : "items-center gap-2 px-5 py-5"
         }`}
       >
-        <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md bg-signal text-white">
-          <Icon name="signal" size={18} strokeWidth={2} />
-        </span>
-        {!isCollapsed && (
-          <div className="flex-1 leading-tight">
-            <span className="block font-display text-[15px] font-semibold tracking-tight text-white">
-              Signal
-            </span>
-            <span className="font-mono text-[10px] uppercase tracking-widest text-white/40">
-              Lead Engine
-            </span>
-          </div>
+        {isCollapsed ? (
+          <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md bg-signal text-white">
+            <Icon name="signal" size={18} strokeWidth={2} />
+          </span>
+        ) : (
+          <Wordmark size="sm" className="min-w-0 flex-1" />
         )}
         <button
           onClick={() => setIsCollapsed((prev) => !prev)}
           type="button"
-          className={`rounded-md p-1.5 text-white/50 transition hover:bg-white/10 hover:text-white ${
-            isCollapsed ? "absolute right-2 top-6" : ""
-          }`}
+          className="shrink-0 rounded-md p-1.5 text-white/50 transition hover:bg-white/10 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-signal/60"
           aria-label={isCollapsed ? "Expand sidebar" : "Collapse sidebar"}
+          aria-expanded={!isCollapsed}
         >
           <Icon name={isCollapsed ? "chevron-right" : "chevron-left"} size={16} />
         </button>
       </div>
 
-      {!isCollapsed && (
-        <p className="px-5 pt-5 pb-2 font-mono text-[10px] uppercase tracking-widest text-white/30">
-          Workspace
-        </p>
-      )}
+      <p
+        className={`px-5 pb-2 pt-5 font-mono text-[10px] uppercase tracking-widest text-white/30 ${
+          isCollapsed ? "hidden" : ""
+        }`}
+      >
+        Workspace
+      </p>
 
-      <nav className="flex-1 space-y-1 px-3 pt-2">
+      <nav className={`flex-1 space-y-1 overflow-y-auto px-3 ${isCollapsed ? "pt-4" : "pt-2"}`}>
         {navItems.map((item) => (
           <Link
             key={item.to}
@@ -101,11 +104,11 @@ export const Sidebar: React.FC = () => {
             <Icon
               name={item.icon}
               size={19}
-              className={
+              className={`shrink-0 ${
                 isActive(item.to)
                   ? "text-signal"
                   : "text-current transition-colors"
-              }
+              }`}
             />
             {!isCollapsed && <span className="font-medium">{item.label}</span>}
           </Link>
@@ -118,8 +121,15 @@ export const Sidebar: React.FC = () => {
             isCollapsed ? "px-2" : "px-4"
           }`}
         >
-          <div className="flex items-center gap-3">
-            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-signal/15 font-display text-sm font-semibold text-signal-soft ring-1 ring-signal/25">
+          <div
+            className={`flex items-center gap-3 ${
+              isCollapsed ? "justify-center" : ""
+            }`}
+          >
+            <div
+              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-signal/15 font-display text-sm font-semibold text-signal-soft ring-1 ring-signal/25"
+              title={isCollapsed ? user.name : undefined}
+            >
               {user.name?.charAt(0)?.toUpperCase() || "U"}
             </div>
             {!isCollapsed && (

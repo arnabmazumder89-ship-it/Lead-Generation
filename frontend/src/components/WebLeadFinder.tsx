@@ -339,7 +339,7 @@ export const WebLeadFinder: React.FC<WebLeadFinderProps> = ({ onClose }) => {
                             >
                               {stat.value}
                             </div>
-                            <div className="mt-0.5 font-mono text-[11px] uppercase tracking-widest text-haze">
+                            <div className="eyebrow mt-0.5">
                               {stat.label}
                             </div>
                           </div>

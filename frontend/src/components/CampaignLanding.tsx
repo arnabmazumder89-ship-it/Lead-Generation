@@ -3,6 +3,7 @@ import { useNavigate, Link } from "react-router-dom";
 import { LeadForm } from "./LeadForm";
 import { Button } from "./Button";
 import { Icon, IconName } from "./Icon";
+import { Wordmark } from "./Wordmark";
 import { leadService } from "../services/leadService";
 import { LeadCreate } from "../types/Lead";
 
@@ -83,18 +84,8 @@ export const CampaignLanding: React.FC<CampaignLandingProps> = ({
           aria-hidden="true"
         />
         <div className="relative mx-auto max-w-4xl px-6 py-6">
-          <Link to="/" className="inline-flex items-center gap-2.5">
-            <span className="flex h-9 w-9 items-center justify-center rounded-md bg-signal text-white">
-              <Icon name="signal" size={20} strokeWidth={2} />
-            </span>
-            <div className="leading-tight text-white">
-              <span className="block font-display text-base font-semibold tracking-tight">
-                Signal
-              </span>
-              <span className="font-mono text-[10px] uppercase tracking-widest text-white/40">
-                Lead Engine
-              </span>
-            </div>
+          <Link to="/" className="inline-flex">
+            <Wordmark />
           </Link>
 
           <div className="py-16">
@@ -185,7 +176,7 @@ export const CampaignLanding: React.FC<CampaignLandingProps> = ({
 
       <div className="border-t border-line">
         <div className="mx-auto max-w-4xl px-6 py-8">
-          <p className="font-mono text-[11px] uppercase tracking-widest text-haze">
+          <p className="eyebrow">
             Client Acquisition Platform
           </p>
         </div>

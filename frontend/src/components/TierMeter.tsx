@@ -1,6 +1,6 @@
 import React from "react";
 
-// The signature device of the "Signal" system: a three-bar strength meter
+// The signature device of the design system: a three-bar strength meter
 // that reads a lead's quality as A / B / C. Today it derives from lead_score;
 // when the backend lead-discovery redesign lands, pass `tier` directly.
 export type Tier = "A" | "B" | "C";

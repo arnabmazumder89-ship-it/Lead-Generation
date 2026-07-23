@@ -35,6 +35,9 @@ export const Modal: React.FC<ModalProps> = ({
   height = "default",
 }) => {
   // Esc closes, and the page behind stays put while the dialog is up.
+  // The body lock only covers pages that scroll the document (the marketing
+  // pages); signed-in pages scroll inside AppShell's <main>, so the overlay
+  // below carries `overscroll-contain` to stop the scroll chaining into it.
   useEffect(() => {
     if (!isOpen) return;
 
@@ -57,7 +60,7 @@ export const Modal: React.FC<ModalProps> = ({
   }
 
   return (
-    <div className="fixed inset-0 z-[120] overflow-y-auto">
+    <div className="fixed inset-0 z-[120] overflow-y-auto overscroll-contain">
       <div
         className="fixed inset-0 bg-chrome/70 backdrop-blur-sm"
         onClick={onClose}
@@ -89,7 +92,7 @@ export const Modal: React.FC<ModalProps> = ({
             </button>
           </div>
 
-          <div className="flex-1 overflow-y-auto px-5 py-5 sm:px-6 sm:py-6">
+          <div className="flex-1 overflow-y-auto overscroll-contain px-5 py-5 sm:px-6 sm:py-6">
             {children}
           </div>
         </div>

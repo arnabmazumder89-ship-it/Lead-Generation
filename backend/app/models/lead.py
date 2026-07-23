@@ -1,7 +1,8 @@
-from sqlalchemy import Column, Integer, String, DateTime, ForeignKey, Enum as SQLEnum
+from sqlalchemy import Column, Integer, String, DateTime, ForeignKey, Index, Enum as SQLEnum
 from sqlalchemy.orm import relationship
 from datetime import datetime
 import enum
+from ..core.time_utils import utcnow
 from ..database.base import Base
 from ..database.types import JSONType
 
@@ -20,7 +21,16 @@ class LeadStatus(str, enum.Enum):
 class Lead(Base):
     """Lead model matching the database schema."""
     __tablename__ = "leads"
-    
+
+    # Declared here rather than in a setup script so create_all() and Alembic
+    # both emit them — the schema must not depend on which entry point ran.
+    __table_args__ = (
+        # Every list query is tenant-scoped and usually status-filtered.
+        Index("idx_leads_tenant_status", "tenant_id", "status"),
+        Index("idx_leads_source", "source"),
+        Index("idx_leads_created_at", "created_at"),
+    )
+
     id = Column(Integer, primary_key=True, index=True)
     tenant_id = Column(Integer, ForeignKey("tenants.id"), nullable=False, index=True)  # Multi-tenant isolation
     
@@ -33,7 +43,7 @@ class Lead(Base):
     status = Column(SQLEnum(LeadStatus), default=LeadStatus.NEW, nullable=False)
     lead_score = Column(Integer, default=0, nullable=False)
     assigned_to = Column(Integer, ForeignKey("users.id"), nullable=True)
-    created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
+    created_at = Column(DateTime(timezone=True), default=utcnow, nullable=False)
     
     # Import tracking fields
     source_id = Column(String, nullable=True, index=True)  # External ID from source platform

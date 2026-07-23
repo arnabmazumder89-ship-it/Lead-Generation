@@ -12,6 +12,7 @@ from ..models.ai_conversation import AIConversation, AIUsageLog, AIConversationT
 from ..core.dependencies import get_current_user
 from ..core.tenant_context import require_tenant, check_ai_quota, increment_ai_usage
 from ..services.advanced_ai_service import get_advanced_ai_service
+from ..core.time_utils import utcnow
 
 router = APIRouter(prefix="/ai/advanced", tags=["ai-advanced"])
 
@@ -201,12 +202,12 @@ async def generate_content(
                 {
                     "role": "user",
                     "content": f"Generate {request.content_type} about {request.topic}",
-                    "timestamp": datetime.utcnow().isoformat()
+                    "timestamp": utcnow().isoformat()
                 },
                 {
                     "role": "assistant",
                     "content": content[:500],  # Store preview
-                    "timestamp": datetime.utcnow().isoformat()
+                    "timestamp": utcnow().isoformat()
                 }
             ]
         )

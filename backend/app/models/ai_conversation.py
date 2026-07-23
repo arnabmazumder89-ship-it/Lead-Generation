@@ -2,6 +2,7 @@ from sqlalchemy import Column, Integer, String, DateTime, Text, ForeignKey, Enum
 from sqlalchemy.orm import relationship
 from datetime import datetime
 import enum
+from ..core.time_utils import utcnow
 from ..database.base import Base
 from ..database.types import JSONType
 
@@ -51,9 +52,9 @@ class AIConversation(Base):
     is_starred = Column(Boolean, default=False)
     
     # Timestamps
-    created_at = Column(DateTime, default=datetime.utcnow, nullable=False, index=True)
-    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow, nullable=False)
-    last_message_at = Column(DateTime, default=datetime.utcnow, nullable=False)
+    created_at = Column(DateTime(timezone=True), default=utcnow, nullable=False, index=True)
+    updated_at = Column(DateTime(timezone=True), default=utcnow, onupdate=utcnow, nullable=False)
+    last_message_at = Column(DateTime(timezone=True), default=utcnow, nullable=False)
     
     # Relationships
     tenant = relationship("Tenant", back_populates="ai_conversations")
@@ -71,11 +72,11 @@ class AIConversation(Base):
         message = {
             "role": role,  # "user" or "assistant"
             "content": content,
-            "timestamp": datetime.utcnow().isoformat()
+            "timestamp": utcnow().isoformat()
         }
         self.messages.append(message)
-        self.last_message_at = datetime.utcnow()
-        self.updated_at = datetime.utcnow()
+        self.last_message_at = utcnow()
+        self.updated_at = utcnow()
 
 
 class AIUsageLog(Base):
@@ -108,7 +109,7 @@ class AIUsageLog(Base):
     error_message = Column(Text, nullable=True)
     
     # Timestamp
-    created_at = Column(DateTime, default=datetime.utcnow, nullable=False, index=True)
+    created_at = Column(DateTime(timezone=True), default=utcnow, nullable=False, index=True)
     
     # Relationships
     tenant = relationship("Tenant", back_populates="ai_usage_logs")

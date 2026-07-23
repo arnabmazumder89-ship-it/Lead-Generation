@@ -1,13 +1,12 @@
 import React from "react";
-import { Sidebar } from "../components/Sidebar";
+import { AppShell } from "../components/AppShell";
 import { TenantDashboard } from "../components/TenantDashboard";
 import { ImportHistoryPanel } from "../components/ImportHistoryPanel";
 
 export const SettingsPage: React.FC = () => {
   return (
-    <div className="flex min-h-screen bg-canvas">
-      <Sidebar />
-      <main className="max-w-full flex-1 space-y-8 overflow-x-hidden px-5 py-8 lg:px-10">
+    <AppShell>
+      <div className="space-y-8">
         <header>
           <p className="eyebrow">Settings</p>
           <h1 className="mt-2 font-display text-3xl font-semibold tracking-tight text-ink">
@@ -24,7 +23,7 @@ export const SettingsPage: React.FC = () => {
         </section>
 
         <ImportHistoryPanel />
-      </main>
-    </div>
+      </div>
+    </AppShell>
   );
 };

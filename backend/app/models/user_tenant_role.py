@@ -1,16 +1,13 @@
 from sqlalchemy import Column, Integer, String, DateTime, ForeignKey, Enum as SQLEnum, Boolean
 from sqlalchemy.orm import relationship
 from datetime import datetime
-import enum
+from ..core.time_utils import utcnow
 from ..database.base import Base
-
-
-class TenantRole(str, enum.Enum):
-    """User roles within a tenant."""
-    OWNER = "owner"  # Full control, billing access
-    ADMIN = "admin"  # Can manage users and settings
-    MEMBER = "member"  # Regular user, can use features
-    VIEWER = "viewer"  # Read-only access
+# One TenantRole, not two. Postgres derives the native ENUM type name from the
+# class name, so a second class called TenantRole would bind this table's column
+# to whichever type create_all() happened to emit first — silently, with no DDL
+# error, until the two definitions drift apart.
+from .user import TenantRole
 
 
 class UserTenantInvitation(Base):
@@ -29,12 +26,12 @@ class UserTenantInvitation(Base):
     
     # Status
     accepted = Column(Boolean, default=False)
-    accepted_at = Column(DateTime, nullable=True)
-    expires_at = Column(DateTime, nullable=False)
+    accepted_at = Column(DateTime(timezone=True), nullable=True)
+    expires_at = Column(DateTime(timezone=True), nullable=False)
     
     # Metadata
     invited_by_user_id = Column(Integer, ForeignKey("users.id"), nullable=False)
-    created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
+    created_at = Column(DateTime(timezone=True), default=utcnow, nullable=False)
     
     # Relationships
     tenant = relationship("Tenant")
@@ -46,7 +43,7 @@ class UserTenantInvitation(Base):
     @property
     def is_expired(self) -> bool:
         """Check if invitation has expired."""
-        return datetime.utcnow() > self.expires_at
+        return utcnow() > self.expires_at
 
     @property
     def is_valid(self) -> bool:

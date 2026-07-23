@@ -27,6 +27,7 @@ from ..integrations.platform_integrations import (
     search_all_platforms,
     get_available_platforms
 )
+from ..core.time_utils import utcnow
 
 
 router = APIRouter(prefix="/ai", tags=["ai"])
@@ -118,7 +119,7 @@ async def analyze_lead(
         raise HTTPException(status_code=404, detail="Lead not found")
     
     # Prepare lead data
-    days_since_created = (datetime.utcnow() - lead.created_at).days
+    days_since_created = (utcnow() - lead.created_at).days
     lead_data = {
         "name": lead.name,
         "email": lead.email,
@@ -400,7 +401,7 @@ async def suggest_next_action(
     if not lead:
         raise HTTPException(status_code=404, detail="Lead not found")
     
-    days_since_created = (datetime.utcnow() - lead.created_at).days
+    days_since_created = (utcnow() - lead.created_at).days
     lead_data = {
         "lead_score": lead.lead_score,
         "source": lead.source,
@@ -824,7 +825,7 @@ async def send_cold_email_campaign(
             "sender_name": request.sender_name,
             "telegram_chat_id": request.telegram_chat_id,
             "admin_email": request.admin_email,
-            "campaign_id": f"campaign_{datetime.utcnow().timestamp()}",
+            "campaign_id": f"campaign_{utcnow().timestamp()}",
             "sent_by": current_user.email
         }
         

@@ -1,5 +1,6 @@
 """Celery configuration for background task processing."""
 from celery import Celery
+from celery.signals import worker_process_init
 from .config import settings
 
 # Create Celery app
@@ -34,3 +35,18 @@ celery_app.conf.task_routes = {
 
 # Auto-discover tasks
 celery_app.autodiscover_tasks(['app.tasks'])
+
+
+@worker_process_init.connect
+def _reset_db_pool(**_kwargs):
+    """Give each prefork child its own connections.
+
+    SQLAlchemy pools are not fork-safe: children inherit the parent's sockets
+    and two processes writing to one connection desync the wire protocol
+    (`SSL error: decryption failed`, `server closed the connection
+    unexpectedly`). close=False drops the pooled connections without sending
+    a close on the parent's behalf.
+    """
+    from ..database.session import engine
+
+    engine.dispose(close=False)

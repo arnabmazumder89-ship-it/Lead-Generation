@@ -8,6 +8,7 @@ from ..schemas.activity import ActivityCreate, ActivityResponse, ActivityListRes
 from ..models.activity import Activity
 from ..models.user import User
 from ..core.dependencies import get_current_user
+from ..core.time_utils import utcnow
 
 router = APIRouter(prefix="/activities", tags=["activities"])
 
@@ -39,7 +40,7 @@ async def create_activity(
         activity_type=activity_data.activity_type,
         content=activity_data.content,
         extra_data=activity_data.extra_data,
-        created_at=datetime.utcnow()
+        created_at=utcnow()
     )
     
     db.add(activity)

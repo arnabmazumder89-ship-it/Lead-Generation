@@ -20,6 +20,7 @@ from ..schemas.scraper import (
 from ..services.web_scraper_service import WebScraperService
 from ..services.lead_service import LeadService
 from ..schemas.lead import LeadCreate
+from ..core.time_utils import utcnow
 
 router = APIRouter(prefix="/scrapers", tags=["scrapers"])
 
@@ -118,7 +119,7 @@ async def update_scraper(
     for field, value in update_data.items():
         setattr(scraper, field, value)
     
-    scraper.updated_at = datetime.utcnow()
+    scraper.updated_at = utcnow()
     
     db.commit()
     db.refresh(scraper)
@@ -184,7 +185,7 @@ async def run_scraper(
         scraper_id=scraper.id,
         tenant_id=tenant_id,
         status="running",
-        started_at=datetime.utcnow()
+        started_at=utcnow()
     )
     db.add(run)
     db.commit()
@@ -205,7 +206,7 @@ async def run_scraper(
         
         # Update run record
         run.status = "completed"
-        run.completed_at = datetime.utcnow()
+        run.completed_at = utcnow()
         run.pages_scraped = max_pages
         run.leads_found = len(results)
         run.results = results
@@ -236,7 +237,7 @@ async def run_scraper(
                             "company_name": result.get('company', ''),
                             "scraper_id": scraper.id,
                             "scraper_name": scraper.name,
-                            "scraped_at": str(datetime.utcnow()),
+                            "scraped_at": str(utcnow()),
                             "target_url": scraper.target_url,
                             "notes": f"Imported from scraper: {scraper.name}",
                             "raw_data": result  # Store all scraped data
@@ -255,7 +256,7 @@ async def run_scraper(
         scraper.total_runs += 1
         scraper.total_leads_found += len(results)
         scraper.total_leads_imported += imported_count
-        scraper.last_run = datetime.utcnow()
+        scraper.last_run = utcnow()
         
         db.commit()
         db.refresh(run)
@@ -265,7 +266,7 @@ async def run_scraper(
     except Exception as e:
         # Update run as failed
         run.status = "failed"
-        run.completed_at = datetime.utcnow()
+        run.completed_at = utcnow()
         run.error_message = str(e)
         db.commit()
         

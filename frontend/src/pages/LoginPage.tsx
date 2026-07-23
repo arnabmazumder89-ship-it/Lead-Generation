@@ -3,6 +3,7 @@ import { useNavigate } from "react-router-dom";
 import { useLogin } from "../hooks/useAuthQuery";
 import { Button } from "../components/Button";
 import { Icon } from "../components/Icon";
+import { Wordmark } from "../components/Wordmark";
 import { TierMeter } from "../components/TierMeter";
 
 export const LoginPage: React.FC = () => {
@@ -43,19 +44,7 @@ export const LoginPage: React.FC = () => {
           aria-hidden="true"
         />
 
-        <div className="relative flex items-center gap-2.5">
-          <span className="flex h-9 w-9 items-center justify-center rounded-md bg-signal">
-            <Icon name="signal" size={20} strokeWidth={2} />
-          </span>
-          <div className="leading-tight text-white">
-            <span className="block font-display text-base font-semibold tracking-tight">
-              Signal
-            </span>
-            <span className="font-mono text-[10px] uppercase tracking-widest text-white/40">
-              Lead Engine
-            </span>
-          </div>
-        </div>
+        <Wordmark className="relative" />
 
         <div className="relative max-w-md">
           <p className="font-mono text-xs uppercase tracking-widest text-signal-soft">

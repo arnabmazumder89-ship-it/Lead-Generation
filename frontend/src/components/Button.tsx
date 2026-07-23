@@ -9,7 +9,7 @@ interface ButtonProps {
   className?: string;
 }
 
-// Signal-system button. Primary is the one vermilion moment on a screen;
+// Primary is the one vermilion moment on a screen;
 // keep secondary/ghost quiet so the primary action stays legible.
 export const Button: React.FC<ButtonProps> = ({
   children,

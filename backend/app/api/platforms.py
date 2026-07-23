@@ -23,6 +23,7 @@ from ..integrations.platform_integrations import (
     LinkedInIntegration
 )
 from ..integrations.n8n_webhook import N8nWebhook
+from ..core.time_utils import utcnow
 
 
 router = APIRouter(prefix="/platforms", tags=["platforms"])
@@ -754,7 +755,7 @@ async def enrich_linkedin_profile(
                 "experiences": profile_data.get("experiences"),
                 "education": profile_data.get("education"),
                 "skills": profile_data.get("skills"),
-                "enriched_at": datetime.utcnow().isoformat()
+                "enriched_at": utcnow().isoformat()
             }
         )
         

@@ -53,7 +53,8 @@ Lead-Generation-System/
 │   │   ├── services/       # Business logic (web search, scraping, analytics, AI)
 │   │   ├── integrations/   # Apollo, Proxycurl/LinkedIn, Google, n8n
 │   │   └── tasks/          # Celery background tasks
-│   ├── migrations/         # Standalone migration scripts
+│   ├── alembic/            # Schema migrations (the source of truth)
+│   ├── setup_database.py   # Migrate + seed
 │   ├── requirements.txt
 │   └── .env                # Local config (created on first setup)
 ├── frontend/
@@ -107,13 +108,42 @@ cd backend
 py -3 -m venv .venv                 # only if backend\.venv is missing
 .\.venv\Scripts\Activate.ps1
 pip install -r requirements.txt
-python setup_database.py            # create schema, indexes, and seed users
+python setup_database.py            # run migrations, then seed
 ```
 
-`setup_database.py` is idempotent — re-run it any time. The app also builds the
-schema on startup, so the script is really only needed when you want the extra
-composite indexes or a `--drop` reset. Add API keys to `backend/.env` to unlock
-AI and web-search features — see [Configuration](#configuration).
+**This step is required** — the API refuses to start against a database with no
+schema, and tells you so. It does not create tables itself: every uvicorn worker
+runs startup, so N workers would race on `CREATE TYPE` and on inserting the same
+seed rows. Schema belongs to the migrations, in one place.
+
+`setup_database.py` is idempotent — re-run it any time. Add API keys to
+`backend/.env` to unlock AI and web-search features — see
+[Configuration](#configuration).
+
+### Schema changes
+
+The schema lives in `backend/alembic/versions/`. After editing a model:
+
+```powershell
+python -m alembic revision --autogenerate -m "what changed"
+python -m alembic upgrade head          # or just: python setup_database.py
+python -m alembic check                 # confirms models and schema agree
+```
+
+Read the generated file before applying it. Autogenerate does not detect
+everything — notably, it will not add a value to an existing PostgreSQL ENUM, so
+a new `LeadStatus` member needs a hand-written
+`op.execute("ALTER TYPE leadstatus ADD VALUE 'X'")`. Without it the app starts
+fine and then fails at runtime with `invalid input value for enum`.
+
+### Timestamps
+
+Every timestamp column is `TIMESTAMP WITH TIME ZONE`, and the pool pins each
+session to UTC, so the API always serialises `...Z` no matter what timezone the
+server runs in. Record times with `utcnow()` from `app/core/time_utils.py` —
+never `datetime.utcnow()`, which returns a *naive* value that silently compares
+and subtracts against local-time datetimes (and is deprecated as of Python 3.12).
+New `DateTime` columns need `timezone=True`.
 
 ### Frontend
 
@@ -200,10 +230,11 @@ RAPIDAPI_KEY=                   # https://rapidapi.com/hub  (Yelp business searc
 REDIS_HOST=localhost
 CELERY_BROKER_URL=redis://localhost:6379/1
 
-# Connection pool (Postgres only)
-DB_POOL_SIZE=10
-DB_MAX_OVERFLOW=20
-DB_POOL_RECYCLE=1800
+# Connection pool (Postgres only). Per process — see Production & scaling.
+DB_POOL_SIZE=5
+DB_MAX_OVERFLOW=10
+DB_POOL_TIMEOUT=30              # seconds to wait for a free connection
+DB_POOL_RECYCLE=1800            # drop connections older than 30 min
 DB_ECHO=false                   # log every statement
 ```
 
@@ -293,8 +324,8 @@ The backend includes optional high-scale features, all configured via `.env`:
 - **Background tasks** (Celery, `app/tasks/`) — scraper runs, AI processing, bulk
   enrichment, periodic cleanup.
 - **GZip compression**, **Prometheus metrics** (`/metrics`), **health** (`/health`).
-- **Database indexes** — declared on the models; composite ones are created by
-  `python setup_database.py`.
+- **Database indexes** — declared on the models (`__table_args__`), so migrations
+  and `alembic check` both see them.
 
 Running with the full stack:
 
@@ -312,9 +343,16 @@ uvicorn app.main:app --host 0.0.0.0 --port 8000 --workers 4
 
 For higher scale: point `DATABASE_URL` at a managed Postgres with a read replica,
 add a Redis cluster, run multiple FastAPI instances behind a load balancer, and
-serve static assets from a CDN. Size `DB_POOL_SIZE` against the server's
-`max_connections` — every worker process opens its own pool, so the real ceiling
-is `workers × (DB_POOL_SIZE + DB_MAX_OVERFLOW)`.
+serve static assets from a CDN.
+
+Size the pool against the server's `max_connections` (Postgres defaults to 100).
+Every process opens its own pool, so the real ceiling is
+`(uvicorn workers + celery workers) × (DB_POOL_SIZE + DB_MAX_OVERFLOW)`. At the
+defaults (5 + 10) that's 15 per process — 4 web workers and 2 Celery workers come
+to 90, which fits. Raise the defaults and you need to raise `max_connections` or
+put PgBouncer in front. Celery's prefork children get fresh connections via a
+`worker_process_init` hook (`app/core/celery_app.py`); without it, forked
+children would share the parent's sockets and corrupt the wire protocol.
 
 ---
 
@@ -361,8 +399,14 @@ option), so a run always returns a usable, mixed-tier batch. Each lead stores it
   `netstat -ano | findstr :5432`. Either stop the local service, or move the
   container: put `POSTGRES_HOST_PORT=5433` in a repo-root `.env` and
   `POSTGRES_PORT=5433` in `backend/.env`, then `docker compose up -d`.
-- **Want a clean database** — `python setup_database.py --drop` (drops every table,
-  then recreates and reseeds), or `docker compose down -v` to delete the volume.
+- **Want a clean database** — `python setup_database.py --drop` (drops every table
+  and ENUM type, re-migrates, reseeds; add `--yes` to skip the prompt), or
+  `docker compose down -v` to delete the volume.
+- **`Database is reachable but has no schema`** — run `python setup_database.py`.
+  The API no longer creates tables on startup.
+- **`has tables but no alembic_version`** — the database predates the migrations.
+  Either `python setup_database.py --drop` to rebuild, or `--stamp` to adopt it
+  as-is if you're confident it already matches the latest migration.
 - **AI features disabled** — set `GEMINI_API_KEY` in `.env` and restart; verify at
   `http://localhost:8000/ai/status`.
 - **Port 5173 in use** — stop the other process or run `npm run dev -- --port 5174`.

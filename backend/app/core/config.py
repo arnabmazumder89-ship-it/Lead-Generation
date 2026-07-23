@@ -71,8 +71,13 @@ class Settings(BaseSettings):
 
     # Connection pool. Postgres, unlike SQLite, holds real server-side
     # connections, so the pool has to be bounded and recycled.
-    DB_POOL_SIZE: int = 10
-    DB_MAX_OVERFLOW: int = 20
+    #
+    # These are PER PROCESS. The ceiling is
+    #   (uvicorn workers + celery workers) x (DB_POOL_SIZE + DB_MAX_OVERFLOW)
+    # and it has to stay under the server's max_connections (default 100).
+    # 5 + 10 leaves room for 4 uvicorn workers and a couple of Celery workers.
+    DB_POOL_SIZE: int = 5
+    DB_MAX_OVERFLOW: int = 10
     DB_POOL_TIMEOUT: int = 30       # seconds to wait for a free connection
     DB_POOL_RECYCLE: int = 1800     # drop connections older than 30 min
     DB_ECHO: bool = False

@@ -1,6 +1,7 @@
 import React from "react";
 import { Link } from "react-router-dom";
 import { Icon, IconName } from "../components/Icon";
+import { Wordmark } from "../components/Wordmark";
 import { TierMeter, Tier } from "../components/TierMeter";
 
 // The hero device: the product's actual thesis is that leads arrive unsorted
@@ -72,19 +73,7 @@ export const LandingPage: React.FC = () => {
         <div className="relative mx-auto max-w-6xl px-6 py-6">
           {/* Nav */}
           <nav className="flex items-center justify-between">
-            <div className="flex items-center gap-2.5">
-              <span className="flex h-9 w-9 items-center justify-center rounded-md bg-signal text-white">
-                <Icon name="signal" size={20} strokeWidth={2} />
-              </span>
-              <div className="leading-tight text-white">
-                <span className="block font-display text-base font-semibold tracking-tight">
-                  Signal
-                </span>
-                <span className="font-mono text-[10px] uppercase tracking-widest text-white/40">
-                  Lead Engine
-                </span>
-              </div>
-            </div>
+            <Wordmark />
             <div className="flex items-center gap-2">
               <Link
                 to="/demo"
@@ -114,7 +103,7 @@ export const LandingPage: React.FC = () => {
               </h1>
               <p className="mt-6 max-w-md text-[15px] leading-relaxed text-white/55">
                 Most pipelines are a flat list sorted by whoever came in last.
-                Signal ranks every lead A, B, or C the moment it arrives — so
+                Leadgen ranks every lead A, B, or C the moment it arrives — so
                 your team spends the morning on the ones worth calling.
               </p>
 
@@ -239,7 +228,7 @@ export const LandingPage: React.FC = () => {
       {/* Close */}
       <div className="border-t border-line">
         <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-4 px-6 py-8">
-          <p className="font-mono text-[11px] uppercase tracking-widest text-haze">
+          <p className="eyebrow">
             Client Acquisition Platform
           </p>
           <Link

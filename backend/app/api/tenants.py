@@ -12,6 +12,7 @@ from ..models.tenant import Tenant, SubscriptionPlan, SubscriptionStatus
 from ..models.user_tenant_role import UserTenantInvitation
 from ..core.dependencies import get_current_user
 from ..core.tenant_context import require_tenant, require_tenant_admin, require_tenant_owner
+from ..core.time_utils import utcnow
 
 router = APIRouter(prefix="/tenants", tags=["tenants"])
 
@@ -139,7 +140,7 @@ async def create_tenant(
         billing_email=tenant_data.billing_email,
         subscription_plan=tenant_data.subscription_plan,
         subscription_status=SubscriptionStatus.TRIALING,
-        trial_ends_at=datetime.utcnow() + timedelta(days=14)  # 14-day trial
+        trial_ends_at=utcnow() + timedelta(days=14)  # 14-day trial
     )
     
     # Set limits based on plan
@@ -181,7 +182,7 @@ async def update_current_tenant(
     for field, value in update_data.dict(exclude_unset=True).items():
         setattr(tenant, field, value)
     
-    tenant.updated_at = datetime.utcnow()
+    tenant.updated_at = utcnow()
     db.commit()
     db.refresh(tenant)
     
@@ -265,7 +266,7 @@ async def invite_user_to_tenant(
         role=invite_data.role,
         invitation_token=secrets.token_urlsafe(32),
         invited_by_user_id=current_user.id,
-        expires_at=datetime.utcnow() + timedelta(days=7)
+        expires_at=utcnow() + timedelta(days=7)
     )
     
     db.add(invitation)
@@ -305,7 +306,7 @@ async def upgrade_subscription_plan(
     # Upgrade plan
     tenant.upgrade_plan(new_plan)
     tenant.subscription_status = SubscriptionStatus.ACTIVE
-    tenant.updated_at = datetime.utcnow()
+    tenant.updated_at = utcnow()
     
     db.commit()
     db.refresh(tenant)

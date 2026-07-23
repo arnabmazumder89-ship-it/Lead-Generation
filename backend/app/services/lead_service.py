@@ -87,9 +87,21 @@ class LeadService:
         return leads, total
     
     @staticmethod
-    def get_lead_by_id(db: Session, lead_id: int) -> Optional[Lead]:
-        """Get a lead by ID."""
-        return db.query(Lead).filter(Lead.id == lead_id).first()
+    def _scoped(db: Session, lead_id: int, tenant_id: Optional[int]):
+        """A single lead, constrained to the caller's tenant.
+
+        Callers treat a foreign lead as missing rather than forbidden, so an ID
+        from another tenant can't be confirmed to exist by probing.
+        """
+        query = db.query(Lead).filter(Lead.id == lead_id)
+        if tenant_id is not None:
+            query = query.filter(Lead.tenant_id == tenant_id)
+        return query.first()
+
+    @staticmethod
+    def get_lead_by_id(db: Session, lead_id: int, tenant_id: Optional[int] = None) -> Optional[Lead]:
+        """Get a lead by ID within the caller's tenant."""
+        return LeadService._scoped(db, lead_id, tenant_id)
 
     @staticmethod
     def get_all_leads(db: Session, tenant_id: Optional[int] = None) -> List[Lead]:
@@ -100,9 +112,10 @@ class LeadService:
         return query.all()
     
     @staticmethod
-    def update_lead(db: Session, lead_id: int, lead_data: LeadUpdate, user_id: int) -> Optional[Lead]:
+    def update_lead(db: Session, lead_id: int, lead_data: LeadUpdate, user_id: int,
+                    tenant_id: Optional[int] = None) -> Optional[Lead]:
         """Update a lead and log activity."""
-        lead = db.query(Lead).filter(Lead.id == lead_id).first()
+        lead = LeadService._scoped(db, lead_id, tenant_id)
         if not lead:
             return None
         
@@ -141,9 +154,9 @@ class LeadService:
         return lead
     
     @staticmethod
-    def delete_lead(db: Session, lead_id: int) -> bool:
-        """Delete a lead."""
-        lead = db.query(Lead).filter(Lead.id == lead_id).first()
+    def delete_lead(db: Session, lead_id: int, tenant_id: Optional[int] = None) -> bool:
+        """Delete a lead within the caller's tenant."""
+        lead = LeadService._scoped(db, lead_id, tenant_id)
         if not lead:
             return False
         db.delete(lead)

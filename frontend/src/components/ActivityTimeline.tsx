@@ -148,7 +148,7 @@ export const ActivityTimeline: React.FC<ActivityTimelineProps> = ({
                       <span className="text-sm font-semibold text-ink">
                         {activity.user?.name || "System"}
                       </span>
-                      <span className="font-mono text-[11px] uppercase tracking-widest text-haze">
+                      <span className="eyebrow">
                         {activity.activity_type.toLowerCase().replace("_", " ")}
                       </span>
                     </span>

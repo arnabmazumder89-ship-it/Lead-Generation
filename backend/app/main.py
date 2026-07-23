@@ -4,9 +4,10 @@ from fastapi.middleware.gzip import GZipMiddleware
 from contextlib import asynccontextmanager
 from prometheus_client import Counter, Histogram, generate_latest, CONTENT_TYPE_LATEST
 from fastapi.responses import Response
+from sqlalchemy import inspect, text
+from sqlalchemy.exc import OperationalError
 from .core.config import settings
-from .database.session import get_db
-from .database.init_db import init_db
+from .database.session import engine
 from .api import auth, leads, analytics, users, ai, tenants, ai_advanced, platforms, activities, scrapers
 from .core.tenant_context import tenant_middleware
 from .core.rate_limit import limiter, rate_limit_exceeded_handler
@@ -22,9 +23,30 @@ REQUEST_LATENCY = Histogram('http_request_duration_seconds', 'HTTP request laten
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    """Initialize database and services on startup."""
-    db = next(get_db())
-    init_db(db)
+    """Verify the database is reachable and migrated before serving traffic.
+
+    Startup deliberately does NOT create tables or seed. Every uvicorn worker
+    runs this, so doing DDL here means N processes racing on CREATE TYPE and
+    N concurrent inserts of the same seed rows. Schema is owned by
+    `python setup_database.py` (which runs the Alembic migrations).
+    """
+    try:
+        with engine.connect() as conn:
+            conn.execute(text("SELECT 1"))
+            missing = not inspect(conn).has_table("users")
+    except OperationalError as exc:
+        raise RuntimeError(
+            f"Cannot reach the database at {engine.url.host}:{engine.url.port}"
+            f"/{engine.url.database} - {exc.orig}\n"
+            "Start Postgres, then run: python setup_database.py"
+        ) from exc
+
+    if missing:
+        raise RuntimeError(
+            "Database is reachable but has no schema. "
+            "Run: python setup_database.py"
+        )
+
     print("🚀 Application startup complete")
     print(f"📊 Cache enabled: {cache.enabled}")
     print(f"⚡ Rate limiting enabled: {settings.RATE_LIMIT_ENABLED}")

@@ -82,10 +82,11 @@ async def get_leads(
 async def get_lead(
     lead_id: int,
     db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_user)
+    current_user: User = Depends(get_current_user),
+    tenant_id: Optional[int] = Depends(get_current_tenant)
 ):
     """Get a single lead by ID."""
-    lead = LeadService.get_lead_by_id(db, lead_id)
+    lead = LeadService.get_lead_by_id(db, lead_id, tenant_id)
     if not lead:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
@@ -99,14 +100,15 @@ async def update_lead(
     lead_id: int,
     lead_data: LeadUpdate,
     db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_user)
+    current_user: User = Depends(get_current_user),
+    tenant_id: Optional[int] = Depends(get_current_tenant)
 ):
     """
     Update a lead - matches API contract.
     
     Input: status, assigned_to, notes
     """
-    lead = LeadService.update_lead(db, lead_id, lead_data, current_user.id)
+    lead = LeadService.update_lead(db, lead_id, lead_data, current_user.id, tenant_id)
     if not lead:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
@@ -119,10 +121,11 @@ async def update_lead(
 async def delete_lead(
     lead_id: int,
     db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_user)
+    current_user: User = Depends(get_current_user),
+    tenant_id: Optional[int] = Depends(get_current_tenant)
 ):
     """Delete a lead."""
-    success = LeadService.delete_lead(db, lead_id)
+    success = LeadService.delete_lead(db, lead_id, tenant_id)
     if not success:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,

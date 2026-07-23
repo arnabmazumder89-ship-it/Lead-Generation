@@ -2,6 +2,7 @@ from sqlalchemy import Column, Integer, String, DateTime, Boolean, Enum as SQLEn
 from sqlalchemy.orm import relationship
 from datetime import datetime
 import enum
+from ..core.time_utils import utcnow
 from ..database.base import Base
 from ..database.types import JSONType
 
@@ -39,13 +40,13 @@ class Tenant(Base):
     # Subscription & Billing
     subscription_plan = Column(SQLEnum(SubscriptionPlan), default=SubscriptionPlan.FREE, nullable=False)
     subscription_status = Column(SQLEnum(SubscriptionStatus), default=SubscriptionStatus.ACTIVE, nullable=False)
-    trial_ends_at = Column(DateTime, nullable=True)
-    subscription_ends_at = Column(DateTime, nullable=True)
+    trial_ends_at = Column(DateTime(timezone=True), nullable=True)
+    subscription_ends_at = Column(DateTime(timezone=True), nullable=True)
     
     # AI Usage Limits (based on plan)
     ai_requests_limit = Column(Integer, default=100)  # Per month
     ai_requests_used = Column(Integer, default=0)
-    ai_requests_reset_at = Column(DateTime, default=datetime.utcnow)
+    ai_requests_reset_at = Column(DateTime(timezone=True), default=utcnow)
     
     # Storage & Resource Limits
     storage_limit_mb = Column(Integer, default=1000)  # 1GB for free
@@ -62,9 +63,9 @@ class Tenant(Base):
     is_verified = Column(Boolean, default=False)
     
     # Metadata
-    created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
-    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow, nullable=False)
-    deleted_at = Column(DateTime, nullable=True)  # Soft delete
+    created_at = Column(DateTime(timezone=True), default=utcnow, nullable=False)
+    updated_at = Column(DateTime(timezone=True), default=utcnow, onupdate=utcnow, nullable=False)
+    deleted_at = Column(DateTime(timezone=True), nullable=True)  # Soft delete
     
     # Contact Information
     billing_email = Column(String(255), nullable=True)
@@ -114,7 +115,7 @@ class Tenant(Base):
     def reset_ai_usage(self):
         """Reset monthly AI usage counter."""
         self.ai_requests_used = 0
-        self.ai_requests_reset_at = datetime.utcnow()
+        self.ai_requests_reset_at = utcnow()
 
     def upgrade_plan(self, new_plan: SubscriptionPlan):
         """Upgrade subscription plan and adjust limits."""
