@@ -1,10 +1,10 @@
 import React, { useState } from "react";
-import { AppShell } from "../components/AppShell";
 import { Button } from "../components/Button";
 import { Modal } from "../components/Modal";
 import { Icon } from "../components/Icon";
 import { useTenantMembers } from "../hooks/useTenantQuery";
 import { tenantService } from "../services/tenantService";
+import { getErrorMessage } from "../services/errors";
 
 // Roles read as a ladder of authority, so they take the system's own
 // hierarchy of colour: vermilion for the owner, moss for admins, quiet
@@ -36,9 +36,9 @@ export const TeamPage: React.FC = () => {
       setInviteEmail("");
       setShowInviteModal(false);
       refetch();
-    } catch (error: any) {
+    } catch (error) {
       setInviteError(
-        error?.message || "That invitation didn't send. Check the address."
+        getErrorMessage(error, "That invitation didn't send. Check the address.")
       );
     } finally {
       setInviting(false);
@@ -50,11 +50,13 @@ export const TeamPage: React.FC = () => {
       return;
     }
 
+    setInviteError(null);
     try {
       await tenantService.removeMember(userId);
       refetch();
     } catch (error) {
-      console.error("Failed to remove member:", error);
+      // Was console-only: the row stayed put with no explanation.
+      setInviteError(getErrorMessage(error, `Couldn't remove ${userName}.`));
     }
   };
 
@@ -62,7 +64,7 @@ export const TeamPage: React.FC = () => {
     "px-6 py-3 text-left font-mono text-[11px] font-semibold uppercase tracking-widest text-haze";
 
   return (
-    <AppShell>
+    <>
       <header className="flex flex-wrap items-end justify-between gap-4">
         <div>
           <p className="eyebrow">Team</p>
@@ -235,6 +237,6 @@ export const TeamPage: React.FC = () => {
           </div>
         </div>
       </Modal>
-    </AppShell>
+    </>
   );
 };

@@ -233,7 +233,7 @@ export const LandingPage: React.FC = () => {
           </p>
           <Link
             to="/login"
-            className="inline-flex items-center gap-2 font-mono text-[11px] uppercase tracking-widest text-signal transition hover:text-signal-deep"
+            className="inline-flex items-center gap-2 font-mono text-[11px] uppercase tracking-widest text-signal-deep transition hover:underline"
           >
             Sign in
             <Icon name="chevron-right" size={13} />

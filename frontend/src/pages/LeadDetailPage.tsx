@@ -1,12 +1,13 @@
-import React from "react";
+import React, { useState } from "react";
 import { useParams, useNavigate } from "react-router-dom";
-import { AppShell } from "../components/AppShell";
+import { PageState } from "../components/AppShell";
+import { getErrorMessage } from "../services/errors";
 import { Button } from "../components/Button";
 import { Icon } from "../components/Icon";
 import { TierMeter, scoreToTier, TIER_INFO } from "../components/TierMeter";
 import { ActivityTimeline } from "../components/ActivityTimeline";
 import { AIInsightsPanel } from "../components/AIInsightsPanel";
-import { useLeads, useUpdateLead, useDeleteLead } from "../hooks/useLeadsQuery";
+import { useLead, useUpdateLead, useDeleteLead } from "../hooks/useLeadsQuery";
 import { useLeadActivities } from "../hooks/useActivityQuery";
 import { useUsers } from "../hooks/useUserQuery";
 import { LeadStatus } from "../types/Lead";
@@ -39,18 +40,31 @@ export const LeadDetailPage: React.FC = () => {
   const navigate = useNavigate();
   const leadId = parseInt(id || "0");
 
-  const { data } = useLeads();
+  // Fetch the one lead by id. Scanning the first page of useLeads() meant a
+  // hard refresh flashed "No lead with that ID" before the list arrived, and
+  // any lead past the 100-row page was permanently unreachable.
+  const { data: lead, isLoading, isError } = useLead(leadId);
   const { data: activities = [], isLoading: activitiesLoading } =
     useLeadActivities(leadId);
   const { data: users = [] } = useUsers();
   const updateLead = useUpdateLead();
   const deleteLead = useDeleteLead();
+  const [actionError, setActionError] = useState<string | null>(null);
 
-  const lead = data?.leads.find((l) => l.id === leadId);
-
-  if (!lead) {
+  if (isLoading) {
     return (
-      <AppShell center>
+      <PageState>
+        <span className="h-6 w-6 animate-spin rounded-full border-2 border-line border-t-signal" />
+        <span className="font-mono text-xs uppercase tracking-widest">
+          Loading lead…
+        </span>
+      </PageState>
+    );
+  }
+
+  if (isError || !lead) {
+    return (
+      <PageState>
         <div className="max-w-sm text-center">
           <Icon name="search" size={26} className="mx-auto text-haze" />
           <h2 className="mt-3 font-display text-2xl font-semibold text-ink">
@@ -63,38 +77,64 @@ export const LeadDetailPage: React.FC = () => {
             <Button onClick={() => navigate("/leads")}>Back to leads</Button>
           </div>
         </div>
-      </AppShell>
+      </PageState>
     );
   }
 
   const handleStatusChange = async (status: LeadStatus) => {
-    await updateLead.mutateAsync({ id: leadId, data: { status } });
+    setActionError(null);
+    try {
+      await updateLead.mutateAsync({ id: leadId, data: { status } });
+    } catch (err) {
+      setActionError(getErrorMessage(err, "Couldn't update the status."));
+    }
   };
 
   const handleAssignmentChange = async (assignedTo: number | null) => {
-    await updateLead.mutateAsync({
-      id: leadId,
-      data: { assigned_to: assignedTo === null ? undefined : assignedTo },
-    });
+    setActionError(null);
+    try {
+      // null, not undefined: JSON.stringify drops undefined keys, so the PUT
+      // body omitted the field entirely and the lead could never be unassigned.
+      await updateLead.mutateAsync({
+        id: leadId,
+        data: { assigned_to: assignedTo },
+      });
+    } catch (err) {
+      setActionError(getErrorMessage(err, "Couldn't change the assignee."));
+    }
   };
 
   const handleDelete = async () => {
-    if (confirm(`Delete ${lead.name}? This can't be undone.`)) {
+    if (!confirm(`Delete ${lead.name}? This can't be undone.`)) return;
+    setActionError(null);
+    try {
       await deleteLead.mutateAsync(leadId);
       navigate("/leads");
+    } catch (err) {
+      setActionError(getErrorMessage(err, "Couldn't delete the lead."));
     }
   };
 
   const tier = scoreToTier(lead.lead_score);
 
   return (
-    <AppShell>
+    <>
+      {actionError && (
+        <div
+          role="alert"
+          className="mb-5 flex items-start gap-2 rounded-lg border border-signal/30 bg-signal/5 px-4 py-3 text-sm text-signal-deep"
+        >
+          <Icon name="alert" size={15} className="mt-0.5 shrink-0" />
+          <span>{actionError}</span>
+        </div>
+      )}
+
       {/* Header */}
       <header className="flex flex-wrap items-start justify-between gap-4">
         <div className="min-w-0">
           <button
             onClick={() => navigate("/leads")}
-            className="inline-flex items-center gap-1.5 font-mono text-[11px] uppercase tracking-widest text-haze transition hover:text-signal"
+            className="inline-flex items-center gap-1.5 font-mono text-[11px] uppercase tracking-widest text-haze transition hover:text-signal-deep"
           >
             <Icon name="chevron-left" size={13} />
             All leads
@@ -231,6 +271,6 @@ export const LeadDetailPage: React.FC = () => {
           <AIInsightsPanel leadId={leadId} leadName={lead.name} />
         </div>
       </div>
-    </AppShell>
+    </>
   );
 };

@@ -230,7 +230,7 @@ export const ScraperBuilderModal: React.FC<ScraperBuilderModalProps> = ({
             </div>
             <button
               onClick={handleAddField}
-              className="inline-flex shrink-0 items-center gap-1.5 font-mono text-[11px] uppercase tracking-wider text-signal transition hover:text-signal-deep"
+              className="inline-flex shrink-0 items-center gap-1.5 font-mono text-[11px] uppercase tracking-wider text-signal-deep transition hover:underline"
             >
               <Icon name="plus" size={13} />
               Add field

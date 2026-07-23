@@ -32,7 +32,9 @@ export interface LeadCreate {
 
 export interface LeadUpdate {
   status?: LeadStatus;
-  assigned_to?: number;
+  // null clears the assignment. undefined would be dropped by JSON.stringify,
+  // which the API reads as "leave unchanged".
+  assigned_to?: number | null;
   notes?: string;
 }
 

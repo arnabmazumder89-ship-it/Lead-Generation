@@ -1,5 +1,6 @@
 import React, { useState } from "react";
 import { LeadCreate } from "../types/Lead";
+import { getErrorMessage } from "../services/errors";
 import { Button } from "./Button";
 
 interface LeadFormProps {
@@ -20,10 +21,18 @@ export const LeadForm: React.FC<LeadFormProps> = ({ onSubmit, onCancel }) => {
   const handleChange = (
     e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>
   ) => {
-    setFormData({
-      ...formData,
-      [e.target.name]: e.target.value,
-    });
+    const { name, value } = e.target;
+    setFormData((prev) => ({
+      ...prev,
+      // company_size is typed as a number. The generic handler defeats TS's
+      // excess-property check, so without this the API receives "250".
+      [name]:
+        name === "company_size"
+          ? value === ""
+            ? undefined
+            : Number(value)
+          : value,
+    }));
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -33,9 +42,10 @@ export const LeadForm: React.FC<LeadFormProps> = ({ onSubmit, onCancel }) => {
 
     try {
       await onSubmit(formData);
+      // Only clear on success — a failed submit keeps what was typed.
       setFormData({ name: "", email: "", phone: "", source: "" });
-    } catch (err: any) {
-      setError(err.message || "Failed to create lead");
+    } catch (err) {
+      setError(getErrorMessage(err, "Couldn't create the lead. Try again."));
     } finally {
       setLoading(false);
     }
@@ -51,9 +61,12 @@ export const LeadForm: React.FC<LeadFormProps> = ({ onSubmit, onCancel }) => {
 
       <div className="grid gap-4 sm:grid-cols-2">
         <div>
-          <label className="field-label">Name</label>
+          <label className="field-label" htmlFor="lead-name">
+            Name
+          </label>
           <input
             type="text"
+            id="lead-name"
             name="name"
             value={formData.name}
             onChange={handleChange}
@@ -64,9 +77,12 @@ export const LeadForm: React.FC<LeadFormProps> = ({ onSubmit, onCancel }) => {
         </div>
 
         <div>
-          <label className="field-label">Email</label>
+          <label className="field-label" htmlFor="lead-email">
+            Email
+          </label>
           <input
             type="email"
+            id="lead-email"
             name="email"
             value={formData.email}
             onChange={handleChange}
@@ -77,9 +93,12 @@ export const LeadForm: React.FC<LeadFormProps> = ({ onSubmit, onCancel }) => {
         </div>
 
         <div>
-          <label className="field-label">Phone</label>
+          <label className="field-label" htmlFor="lead-phone">
+            Phone
+          </label>
           <input
             type="tel"
+            id="lead-phone"
             name="phone"
             value={formData.phone}
             onChange={handleChange}
@@ -90,9 +109,12 @@ export const LeadForm: React.FC<LeadFormProps> = ({ onSubmit, onCancel }) => {
         </div>
 
         <div>
-          <label className="field-label">Company size</label>
+          <label className="field-label" htmlFor="lead-company-size">
+            Company size
+          </label>
           <input
             type="number"
+            id="lead-company-size"
             name="company_size"
             value={formData.company_size || ""}
             onChange={handleChange}
@@ -104,8 +126,11 @@ export const LeadForm: React.FC<LeadFormProps> = ({ onSubmit, onCancel }) => {
       </div>
 
       <div>
-        <label className="field-label">Source</label>
+        <label className="field-label" htmlFor="lead-source">
+          Source
+        </label>
         <select
+          id="lead-source"
           name="source"
           value={formData.source}
           onChange={handleChange}

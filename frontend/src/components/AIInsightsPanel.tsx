@@ -119,7 +119,7 @@ export const AIInsightsPanel: React.FC<AIInsightsPanelProps> = ({
               aria-selected={active}
               onClick={() => switchTab(tab.id)}
               className={`relative px-3 pb-2.5 pt-1.5 font-mono text-[11px] font-semibold uppercase tracking-widest transition-colors ${
-                active ? "text-signal" : "text-haze hover:text-ink"
+                active ? "text-signal-deep" : "text-haze hover:text-ink"
               }`}
             >
               {tab.label}
@@ -204,7 +204,7 @@ export const AIInsightsPanel: React.FC<AIInsightsPanelProps> = ({
                   <span className="eyebrow">Draft</span>
                   <button
                     onClick={copyEmail}
-                    className="inline-flex items-center gap-1.5 font-mono text-[11px] uppercase tracking-wider text-signal transition hover:text-signal-deep"
+                    className="inline-flex items-center gap-1.5 font-mono text-[11px] uppercase tracking-wider text-signal-deep transition hover:underline"
                   >
                     <Icon name={copied ? "check" : "copy"} size={13} />
                     {copied ? "Copied" : "Copy"}

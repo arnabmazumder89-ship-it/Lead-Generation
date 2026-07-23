@@ -1,5 +1,8 @@
-import React, { useEffect } from "react";
+import React, { useEffect, useRef } from "react";
 import { Icon } from "./Icon";
+
+const FOCUSABLE =
+  'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
 interface ModalProps {
   isOpen: boolean;
@@ -34,17 +37,54 @@ export const Modal: React.FC<ModalProps> = ({
   size = "md",
   height = "default",
 }) => {
-  // Esc closes, and the page behind stays put while the dialog is up.
-  // The body lock only covers pages that scroll the document (the marketing
-  // pages); signed-in pages scroll inside AppShell's <main>, so the overlay
-  // below carries `overscroll-contain` to stop the scroll chaining into it.
+  const dialogRef = useRef<HTMLDivElement>(null);
+  const titleId = React.useId();
+
+  // Esc closes, Tab stays inside, and focus returns where it came from.
+  //
+  // The focus trap is what actually keeps the page behind still: `aria-modal`
+  // promises the rest of the page is inert, and without moving focus in, keys
+  // like PageDown and Space still scrolled whatever had focus underneath.
+  // `overscroll-contain` on the overlay covers the wheel/touch equivalent —
+  // the old `document.body` lock does nothing on signed-in pages, where
+  // AppShell's <main> is the scroll container rather than the document.
   useEffect(() => {
     if (!isOpen) return;
 
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
-    };
+    const previouslyFocused = document.activeElement as HTMLElement | null;
     const previousOverflow = document.body.style.overflow;
+
+    // Focus the dialog itself, so a screen reader announces the title before
+    // landing the user on whatever control happens to be first.
+    dialogRef.current?.focus();
+
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        onClose();
+        return;
+      }
+      if (e.key !== "Tab") return;
+
+      const focusable = Array.from(
+        dialogRef.current?.querySelectorAll<HTMLElement>(FOCUSABLE) ?? []
+      ).filter((el) => el.offsetParent !== null);
+      if (focusable.length === 0) {
+        e.preventDefault();
+        return;
+      }
+
+      const first = focusable[0];
+      const last = focusable[focusable.length - 1];
+      const active = document.activeElement;
+
+      if (e.shiftKey && (active === first || active === dialogRef.current)) {
+        e.preventDefault();
+        last.focus();
+      } else if (!e.shiftKey && active === last) {
+        e.preventDefault();
+        first.focus();
+      }
+    };
 
     document.addEventListener("keydown", onKeyDown);
     document.body.style.overflow = "hidden";
@@ -52,6 +92,7 @@ export const Modal: React.FC<ModalProps> = ({
     return () => {
       document.removeEventListener("keydown", onKeyDown);
       document.body.style.overflow = previousOverflow;
+      previouslyFocused?.focus?.();
     };
   }, [isOpen, onClose]);
 
@@ -68,10 +109,12 @@ export const Modal: React.FC<ModalProps> = ({
       />
       <div className="flex min-h-full items-start justify-center p-4 sm:items-center sm:p-6">
         <div
+          ref={dialogRef}
           role="dialog"
           aria-modal="true"
-          aria-label={title}
-          className={`relative z-[130] flex w-full flex-col overflow-hidden rounded-2xl border border-line bg-card shadow-chrome animate-rise-in ${sizeClasses[size]} ${heightClasses[height]}`}
+          aria-labelledby={titleId}
+          tabIndex={-1}
+          className={`relative z-[130] flex w-full flex-col overflow-hidden rounded-2xl border border-line bg-card shadow-chrome animate-rise-in focus:outline-none ${sizeClasses[size]} ${heightClasses[height]}`}
         >
           {/* Vermilion hairline: the dialog reads as the active surface. */}
           <span className="absolute inset-x-0 top-0 h-0.5 bg-signal" />
@@ -79,7 +122,10 @@ export const Modal: React.FC<ModalProps> = ({
           <div className="flex flex-shrink-0 items-start justify-between gap-4 border-b border-line px-5 py-4 sm:px-6 sm:py-5">
             <div className="min-w-0">
               {eyebrow && <p className="eyebrow">{eyebrow}</p>}
-              <h2 className="font-display text-xl font-semibold tracking-tight text-ink">
+              <h2
+                id={titleId}
+                className="font-display text-xl font-semibold tracking-tight text-ink"
+              >
                 {title}
               </h2>
             </div>

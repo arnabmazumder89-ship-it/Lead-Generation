@@ -1,5 +1,4 @@
 import React, { useState } from "react";
-import { AppShell } from "../components/AppShell";
 import {
   useScrapers,
   useDeleteScraper,
@@ -58,7 +57,7 @@ export const ScraperPage: React.FC = () => {
   );
 
   return (
-    <AppShell>
+    <>
       <header className="flex flex-wrap items-end justify-between gap-4">
         <div>
           <p className="eyebrow">
@@ -192,6 +191,6 @@ export const ScraperPage: React.FC = () => {
           }}
         />
       )}
-    </AppShell>
+    </>
   );
 };

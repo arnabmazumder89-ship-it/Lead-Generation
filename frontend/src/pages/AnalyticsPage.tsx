@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from "react";
-import { AppShell } from "../components/AppShell";
+import { PageState } from "../components/AppShell";
 import { StatReadout } from "../components/StatReadout";
 import { analyticsService } from "../services/analyticsService";
 import { AnalyticsOverview } from "../types/Analytics";
@@ -143,22 +143,22 @@ export const AnalyticsPage: React.FC = () => {
 
   if (loading) {
     return (
-      <AppShell center>
+      <PageState>
         <span className="h-6 w-6 animate-spin rounded-full border-2 border-line border-t-signal" />
         <span className="font-mono text-xs uppercase tracking-widest">
           Loading analytics…
         </span>
-      </AppShell>
+      </PageState>
     );
   }
 
   if (!analytics) {
     return (
-      <AppShell>
+      <>
         <div className="rounded-lg border border-signal/25 bg-signal/[0.06] px-4 py-3 text-signal-deep">
           Couldn't load analytics. Refresh to try again.
         </div>
-      </AppShell>
+      </>
     );
   }
 
@@ -171,7 +171,7 @@ export const AnalyticsPage: React.FC = () => {
   ).map((s) => ({ status: prettyStatus(s), count: analytics.lead_counts[s] }));
 
   return (
-    <AppShell>
+    <>
       <header>
         <p className="eyebrow">
           Analytics
@@ -472,6 +472,6 @@ export const AnalyticsPage: React.FC = () => {
           </ResponsiveContainer>
         </ChartFrame>
       </div>
-    </AppShell>
+    </>
   );
 };

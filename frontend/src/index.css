@@ -21,6 +21,24 @@
   }
 }
 
+@layer utilities {
+  /* Full viewport height for the app shell.
+     Ordered fallback rather than `h-screen h-[100dvh]`, because between two
+     Tailwind utilities it's the stylesheet order that decides the winner, not
+     the order they're written in the class attribute. On mobile, 100vh spans
+     the strip behind the collapsing URL bar; since the shell clips overflow,
+     that strip would otherwise be unreachable. */
+  .h-viewport {
+    height: 100vh;
+  }
+
+  @supports (height: 100dvh) {
+    .h-viewport {
+      height: 100dvh;
+    }
+  }
+}
+
 :root {
   --canvas: #fbfaf7;
   --ink: #17201b;

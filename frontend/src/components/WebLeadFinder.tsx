@@ -118,12 +118,13 @@ export const WebLeadFinder: React.FC<WebLeadFinderProps> = ({ onClose }) => {
       if (response.success && response.data) {
         setResults((response.data as WebLeadFinderResult) || emptyResults);
       } else {
-        setResults(emptyResults);
+        // Leave results null on failure. Setting an empty results object made
+        // the truthy `results` branch render "0 companies worth contacting"
+        // and hid the error box, which only appears in the `!results` branch.
         setError(response.message || "The search came back empty.");
       }
     } catch (err) {
       setError("Couldn't reach the AI service. Try again in a moment.");
-      setResults(emptyResults);
     } finally {
       setIsSearching(false);
     }
@@ -501,7 +502,7 @@ export const WebLeadFinder: React.FC<WebLeadFinderProps> = ({ onClose }) => {
                       </span>
                       <button
                         onClick={() => copyToClipboard(strategy, index)}
-                        className="shrink-0 font-mono text-[11px] uppercase tracking-wider text-signal transition hover:text-signal-deep"
+                        className="shrink-0 font-mono text-[11px] uppercase tracking-wider text-signal-deep transition hover:underline"
                       >
                         {copiedIndex === index ? "Copied" : "Copy"}
                       </button>

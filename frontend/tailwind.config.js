@@ -21,8 +21,13 @@ export default {
           soft: "#6E9A7C",
         },
         haze: {
-          DEFAULT: "#8A9691", // muted text
-          soft: "#AAB4AF",
+          // Muted text. Same grey-green character, dark enough to read:
+          // 4.80:1 on canvas and 5.01:1 on card, so it clears WCAG AA for
+          // body text. The previous #8A9691 was 2.94:1 — below even the 3:1
+          // large-text floor — and it's the default for every eyebrow, table
+          // header, hint and empty state in the app.
+          DEFAULT: "#66726D",
+          soft: "#8A9691", // decorative only — not for text
         },
         card: "#FFFFFF",
         line: "#EAE5DC", // hairline borders on paper

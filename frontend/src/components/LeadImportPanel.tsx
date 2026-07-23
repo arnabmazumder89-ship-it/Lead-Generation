@@ -235,7 +235,7 @@ export function LeadImportPanel() {
             <p className="text-sm text-ink-soft">{active.instructions}</p>
             <button
               onClick={() => downloadTemplate(selectedSource)}
-              className="mt-2 inline-flex items-center gap-1.5 font-mono text-[11px] uppercase tracking-wider text-signal transition hover:text-signal-deep"
+              className="mt-2 inline-flex items-center gap-1.5 font-mono text-[11px] uppercase tracking-wider text-signal-deep transition hover:underline"
             >
               <Icon name="download" size={13} />
               Download template

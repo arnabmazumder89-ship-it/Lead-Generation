@@ -1,15 +1,10 @@
 import React, { useState } from "react";
-import { AppShell } from "../components/AppShell";
 import { Button } from "../components/Button";
 import { Icon } from "../components/Icon";
 import { TierMeter } from "../components/TierMeter";
 import { useLeads } from "../hooks/useLeadsQuery";
 import { aiService } from "../services/aiService";
-
-const inputClass =
-  "w-full rounded-lg border border-line bg-canvas px-4 py-2.5 text-ink transition focus:border-signal focus:outline-none focus:ring-2 focus:ring-signal/20";
-const labelClass =
-  "mb-1.5 block font-mono text-[11px] font-semibold uppercase tracking-widest text-ink-soft";
+import { getErrorMessage } from "../services/errors";
 
 export const ColdEmailCampaignPage: React.FC = () => {
   const { data } = useLeads();
@@ -18,9 +13,10 @@ export const ColdEmailCampaignPage: React.FC = () => {
   const [selectedLeads, setSelectedLeads] = useState<number[]>([]);
   const [emailTemplate, setEmailTemplate] = useState("");
   const [subject, setSubject] = useState("");
-  const [campaignName, setcampaignName] = useState("");
+  const [campaignName, setCampaignName] = useState("");
   const [sending, setSending] = useState(false);
   const [result, setResult] = useState<any>(null);
+  const [error, setError] = useState<string | null>(null);
 
   const toggleLead = (leadId: number) => {
     setSelectedLeads((prev) =>
@@ -32,7 +28,9 @@ export const ColdEmailCampaignPage: React.FC = () => {
 
   const selectAll = () => {
     setSelectedLeads(
-      selectedLeads.length === leads.length ? [] : leads.map((l) => l.id)
+      leads.length > 0 && selectedLeads.length === leads.length
+        ? []
+        : leads.map((l) => l.id)
     );
   };
 
@@ -43,6 +41,7 @@ export const ColdEmailCampaignPage: React.FC = () => {
     }
     setSending(true);
     setResult(null);
+    setError(null);
     try {
       const response = await aiService.sendColdEmailCampaign({
         lead_ids: selectedLeads,
@@ -54,9 +53,11 @@ export const ColdEmailCampaignPage: React.FC = () => {
       setSelectedLeads([]);
       setSubject("");
       setEmailTemplate("");
-      setcampaignName("");
+      setCampaignName("");
     } catch (error) {
-      console.error("Error sending campaign:", error);
+      setError(
+        getErrorMessage(error, "Couldn't send the campaign. Try again.")
+      );
     } finally {
       setSending(false);
     }
@@ -65,7 +66,7 @@ export const ColdEmailCampaignPage: React.FC = () => {
   const selectedLeadsData = leads.filter((l) => selectedLeads.includes(l.id));
 
   return (
-    <AppShell>
+    <>
       <header>
         <p className="eyebrow">
           Campaigns
@@ -91,7 +92,7 @@ export const ColdEmailCampaignPage: React.FC = () => {
               </span>
             </div>
             <Button variant="ghost" onClick={selectAll}>
-              {selectedLeads.length === leads.length
+              {leads.length > 0 && selectedLeads.length === leads.length
                 ? "Clear all"
                 : "Select all"}
             </Button>
@@ -145,35 +146,44 @@ export const ColdEmailCampaignPage: React.FC = () => {
             <h2 className="font-display text-lg font-semibold text-ink">
               Message
             </h2>
+            {error && (
+              <div
+                role="alert"
+                className="flex items-start gap-2 rounded-lg border border-signal/30 bg-signal/5 px-4 py-3 text-sm text-signal-deep"
+              >
+                <Icon name="alert" size={15} className="mt-0.5 shrink-0" />
+                <span>{error}</span>
+              </div>
+            )}
             <div>
-              <label className={labelClass}>Campaign name</label>
+              <label className="field-label">Campaign name</label>
               <input
                 type="text"
                 value={campaignName}
-                onChange={(e) => setcampaignName(e.target.value)}
+                onChange={(e) => setCampaignName(e.target.value)}
                 placeholder="Q4 outreach"
-                className={inputClass}
+                className="field-input"
               />
             </div>
             <div>
-              <label className={labelClass}>Subject</label>
+              <label className="field-label">Subject</label>
               <input
                 type="text"
                 value={subject}
                 onChange={(e) => setSubject(e.target.value)}
                 placeholder="Use {{name}} to personalize"
-                className={inputClass}
+                className="field-input"
               />
             </div>
             <div>
-              <label className={labelClass}>Template</label>
+              <label className="field-label">Template</label>
               <textarea
                 value={emailTemplate}
                 onChange={(e) => setEmailTemplate(e.target.value)}
                 placeholder={
                   "Hi {{name}},\n\nI noticed {{company}}…\n\nVariables: {{name}}, {{email}}, {{company}}, {{source}}"
                 }
-                className={`${inputClass} min-h-[260px] resize-y font-mono text-[13px]`}
+                className="field-input min-h-[260px] resize-y font-mono text-[13px]"
               />
             </div>
             <Button
@@ -203,14 +213,14 @@ export const ColdEmailCampaignPage: React.FC = () => {
               </div>
               <div className="space-y-3 rounded-lg border border-line bg-brand-softer/30 p-4">
                 <div>
-                  <span className={labelClass}>Subject</span>
+                  <span className="field-label">Subject</span>
                   <p className="text-sm text-ink">
                     {subject.replace(/{{name}}/g, selectedLeadsData[0].name) ||
                       "—"}
                   </p>
                 </div>
                 <div>
-                  <span className={labelClass}>Body</span>
+                  <span className="field-label">Body</span>
                   <p className="whitespace-pre-wrap text-sm text-ink">
                     {emailTemplate
                       .replace(/{{name}}/g, selectedLeadsData[0].name)
@@ -241,6 +251,6 @@ export const ColdEmailCampaignPage: React.FC = () => {
           </pre>
         </section>
       )}
-    </AppShell>
+    </>
   );
 };

@@ -1,6 +1,5 @@
 import React from "react";
 import { Link } from "react-router-dom";
-import { AppShell } from "../components/AppShell";
 import { StatReadout } from "../components/StatReadout";
 import { TierMeter, scoreToTier, TIER_INFO, Tier } from "../components/TierMeter";
 import { Icon } from "../components/Icon";
@@ -30,7 +29,7 @@ export const DashboardPage: React.FC = () => {
   const tierMax = Math.max(1, ...Object.values(tierCounts));
 
   return (
-    <AppShell>
+    <>
       {/* Header */}
       <header className="flex flex-wrap items-end justify-between gap-4">
         <div>
@@ -150,7 +149,7 @@ export const DashboardPage: React.FC = () => {
                 </h2>
                 <Link
                   to="/leads"
-                  className="font-mono text-[11px] uppercase tracking-wider text-signal transition hover:text-signal-deep"
+                  className="font-mono text-[11px] uppercase tracking-wider text-signal-deep transition hover:underline"
                 >
                   View all →
                 </Link>
@@ -196,6 +195,6 @@ export const DashboardPage: React.FC = () => {
           </div>
         </>
       )}
-    </AppShell>
+    </>
   );
 };

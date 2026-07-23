@@ -39,6 +39,7 @@ export type IconName =
   | "chevron-down"
   | "trend-up"
   | "signal"
+  | "menu"
   | "target";
 
 const paths: Record<IconName, React.ReactNode> = {
@@ -220,6 +221,11 @@ const paths: Record<IconName, React.ReactNode> = {
   signal: (
     <>
       <path d="M4 20v-4M10 20v-9M16 20v-14M22 20V3" />
+    </>
+  ),
+  menu: (
+    <>
+      <path d="M4 7h16M4 12h16M4 17h16" />
     </>
   ),
   target: (

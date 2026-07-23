@@ -1,11 +1,10 @@
 import React from "react";
-import { AppShell } from "../components/AppShell";
 import { TenantDashboard } from "../components/TenantDashboard";
 import { ImportHistoryPanel } from "../components/ImportHistoryPanel";
 
 export const SettingsPage: React.FC = () => {
   return (
-    <AppShell>
+    <>
       <div className="space-y-8">
         <header>
           <p className="eyebrow">Settings</p>
@@ -24,6 +23,6 @@ export const SettingsPage: React.FC = () => {
 
         <ImportHistoryPanel />
       </div>
-    </AppShell>
+    </>
   );
 };

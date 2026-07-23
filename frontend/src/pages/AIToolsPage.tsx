@@ -1,5 +1,4 @@
 import React, { useState } from "react";
-import { AppShell } from "../components/AppShell";
 import { Button } from "../components/Button";
 import { Icon, IconName } from "../components/Icon";
 import { advancedAIService } from "../services/advancedAIService";
@@ -62,7 +61,7 @@ export const AIToolsPage: React.FC = () => {
   };
 
   return (
-    <AppShell>
+    <>
       <header>
         <p className="eyebrow">
           AI Tools
@@ -93,7 +92,7 @@ export const AIToolsPage: React.FC = () => {
             <Icon
               name={tab.icon}
               size={16}
-              className={activeTab === tab.key ? "text-signal" : ""}
+              className={activeTab === tab.key ? "text-signal-deep" : ""}
             />
             {tab.label}
           </button>
@@ -265,6 +264,6 @@ export const AIToolsPage: React.FC = () => {
           </div>
         </section>
       </div>
-    </AppShell>
+    </>
   );
 };

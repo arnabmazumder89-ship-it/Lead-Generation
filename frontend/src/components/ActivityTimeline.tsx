@@ -2,6 +2,7 @@ import React, { useState } from "react";
 import { Activity, ActivityType } from "../types/Activity";
 import { Button } from "./Button";
 import { Icon, IconName } from "./Icon";
+import { getErrorMessage } from "../services/errors";
 import { useCreateActivity } from "../hooks/useActivityQuery";
 
 interface ActivityTimelineProps {
@@ -46,18 +47,24 @@ export const ActivityTimeline: React.FC<ActivityTimelineProps> = ({
     ActivityType.NOTE
   );
   const createActivity = useCreateActivity();
+  const [error, setError] = useState<string | null>(null);
 
   const handleAddNote = async () => {
     if (!noteContent.trim()) return;
+    setError(null);
 
-    await createActivity.mutateAsync({
-      lead_id: leadId,
-      activity_type: activityType,
-      content: noteContent,
-    });
-
-    setNoteContent("");
-    setShowAddNote(false);
+    try {
+      await createActivity.mutateAsync({
+        lead_id: leadId,
+        activity_type: activityType,
+        content: noteContent,
+      });
+      setNoteContent("");
+      setShowAddNote(false);
+    } catch (err) {
+      // Without this the rejection went nowhere and the panel just stayed open.
+      setError(getErrorMessage(err, "Couldn't save that. Try again."));
+    }
   };
 
   return (
@@ -107,6 +114,15 @@ export const ActivityTimeline: React.FC<ActivityTimelineProps> = ({
               className="field-input min-h-[100px] bg-card"
             />
           </div>
+          {error && (
+            <div
+              role="alert"
+              className="flex items-start gap-2 rounded-lg border border-signal/30 bg-signal/5 px-4 py-3 text-sm text-signal-deep"
+            >
+              <Icon name="alert" size={15} className="mt-0.5 shrink-0" />
+              <span>{error}</span>
+            </div>
+          )}
           <div className="flex gap-3">
             <Button
               onClick={handleAddNote}

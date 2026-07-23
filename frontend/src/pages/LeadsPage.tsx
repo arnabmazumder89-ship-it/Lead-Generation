@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from "react";
-import { AppShell } from "../components/AppShell";
+import { Link, useNavigate } from "react-router-dom";
+import { PageState } from "../components/AppShell";
 import { Button } from "../components/Button";
 import { Modal } from "../components/Modal";
 import { LeadForm } from "../components/LeadForm";
@@ -17,6 +18,7 @@ import {
 } from "../hooks/useLeadsQuery";
 import { LeadCreate, LeadUpdate, Lead } from "../types/Lead";
 import { aiService } from "../services/aiService";
+import { getErrorMessage } from "../services/errors";
 
 const statusChip: Record<string, string> = {
   NEW: "bg-brand-softer text-ink-soft",
@@ -29,6 +31,7 @@ const statusChip: Record<string, string> = {
 };
 
 export const LeadsPage: React.FC = () => {
+  const navigate = useNavigate();
   const { data, isLoading, error } = useLeads();
   const createLeadMutation = useCreateLead();
   const updateLeadMutation = useUpdateLead();
@@ -48,32 +51,33 @@ export const LeadsPage: React.FC = () => {
   const [currentPage, setCurrentPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
   const pageSizeOptions = [10, 20, 50];
+  const [actionError, setActionError] = useState<string | null>(null);
 
   const handleCreateLead = async (leadData: LeadCreate) => {
-    try {
-      await createLeadMutation.mutateAsync(leadData);
-      setIsModalOpen(false);
-    } catch (err) {
-      // Error handled by mutation
-    }
+    // Let the error reach LeadForm: it shows the message and keeps what the
+    // user typed. Swallowing it here made the form look like it succeeded and
+    // wipe itself.
+    await createLeadMutation.mutateAsync(leadData);
+    setIsModalOpen(false);
   };
 
   const handleUpdateStatus = async (id: number, status: string) => {
     const updateData: LeadUpdate = { status: status as any };
+    setActionError(null);
     try {
       await updateLeadMutation.mutateAsync({ id, data: updateData });
     } catch (err) {
-      // Error handled by mutation
+      setActionError(getErrorMessage(err, "Couldn't update that lead."));
     }
   };
 
   const handleDeleteLead = async (id: number) => {
-    if (confirm("Are you sure you want to delete this lead?")) {
-      try {
-        await deleteLeadMutation.mutateAsync(id);
-      } catch (err) {
-        // Error handled by mutation
-      }
+    if (!confirm("Delete this lead? This can't be undone.")) return;
+    setActionError(null);
+    try {
+      await deleteLeadMutation.mutateAsync(id);
+    } catch (err) {
+      setActionError(getErrorMessage(err, "Couldn't delete that lead."));
     }
   };
 
@@ -139,22 +143,22 @@ export const LeadsPage: React.FC = () => {
 
   if (isLoading) {
     return (
-      <AppShell center>
+      <PageState>
         <span className="h-6 w-6 animate-spin rounded-full border-2 border-line border-t-signal" />
         <span className="font-mono text-xs uppercase tracking-widest">
           Loading leads…
         </span>
-      </AppShell>
+      </PageState>
     );
   }
 
   if (error) {
     return (
-      <AppShell>
+      <>
         <div className="rounded-lg border border-signal/25 bg-signal/[0.06] px-4 py-3 text-signal-deep">
           Couldn't load leads. Refresh to try again.
         </div>
-      </AppShell>
+      </>
     );
   }
 
@@ -162,7 +166,7 @@ export const LeadsPage: React.FC = () => {
     "px-6 py-3 text-left font-mono text-[10px] font-semibold uppercase tracking-widest text-haze";
 
   return (
-    <AppShell>
+    <>
       {/* Header */}
       <header className="flex flex-wrap items-end justify-between gap-4">
         <div>
@@ -195,6 +199,16 @@ export const LeadsPage: React.FC = () => {
         </div>
       </header>
 
+      {actionError && (
+        <div
+          role="alert"
+          className="mt-5 flex items-start gap-2 rounded-lg border border-signal/30 bg-signal/5 px-4 py-3 text-sm text-signal-deep"
+        >
+          <Icon name="alert" size={15} className="mt-0.5 shrink-0" />
+          <span>{actionError}</span>
+        </div>
+      )}
+
       {showImportPanel && (
         <div className="mt-6">
           <LeadImportPanel />
@@ -212,7 +226,7 @@ export const LeadsPage: React.FC = () => {
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              onKeyPress={(e) => e.key === "Enter" && handleAISearch()}
+              onKeyDown={(e) => e.key === "Enter" && handleAISearch()}
               placeholder="Ask AI — “high-value enterprise leads”, “new from website”…"
               className="w-full rounded-lg border border-line bg-canvas py-2.5 pl-10 pr-10 text-sm text-ink transition focus:border-signal focus:outline-none focus:ring-2 focus:ring-signal/20"
               disabled={isSearching}
@@ -293,13 +307,23 @@ export const LeadsPage: React.FC = () => {
                 <tr
                   key={lead.id}
                   className="cursor-pointer transition-colors hover:bg-brand-softer/40"
-                  onClick={() => (window.location.href = `/leads/${lead.id}`)}
+                  // useNavigate, not window.location: a full reload threw away
+                  // the query cache and re-downloaded the whole bundle.
+                  onClick={() => navigate(`/leads/${lead.id}`)}
                 >
                   <td className="px-6 py-4">
                     <TierMeter score={lead.lead_score} />
                   </td>
                   <td className="whitespace-nowrap px-6 py-4 font-medium text-ink">
-                    {lead.name}
+                    {/* A real link, so the row is reachable and openable by
+                        keyboard — the row's onClick alone is mouse-only. */}
+                    <Link
+                      to={`/leads/${lead.id}`}
+                      onClick={(e) => e.stopPropagation()}
+                      className="rounded transition-colors hover:text-signal-deep focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-signal/50"
+                    >
+                      {lead.name}
+                    </Link>
                   </td>
                   <td className="whitespace-nowrap px-6 py-4 font-mono text-xs text-ink-soft">
                     {lead.email}
@@ -504,6 +528,6 @@ export const LeadsPage: React.FC = () => {
       >
         <WebLeadFinder onClose={() => setIsWebLeadFinderOpen(false)} />
       </Modal>
-    </AppShell>
+    </>
   );
 };
