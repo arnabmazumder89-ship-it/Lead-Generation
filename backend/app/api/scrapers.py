@@ -1,12 +1,11 @@
 """Scraper API endpoints for web scraping functionality."""
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
-from typing import List
+from typing import List, Optional
 from datetime import datetime
 
 from ..database.session import get_db
-from ..core.dependencies import get_current_user
-from ..core.tenant_context import get_tenant_context
+from ..core.dependencies import get_current_user, get_current_tenant
 from ..models.user import User
 from ..models.scraper import Scraper, ScraperRun
 from ..schemas.scraper import (
@@ -29,11 +28,15 @@ router = APIRouter(prefix="/scrapers", tags=["scrapers"])
 async def create_scraper(
     scraper_data: ScraperCreate,
     db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_user)
+    current_user: User = Depends(get_current_user),
+    tenant_id: Optional[int] = Depends(get_current_tenant)
 ):
     """Create a new web scraper configuration."""
-    tenant_id = get_tenant_context()
-    
+    # scrapers.tenant_id is NOT NULL, so refuse clearly rather than letting the
+    # insert fail with an IntegrityError.
+    if tenant_id is None:
+        raise HTTPException(status_code=403, detail="User is not associated with a tenant")
+
     # Basic URL validation (just check format, not accessibility)
     if not scraper_data.target_url.startswith(('http://', 'https://')):
         raise HTTPException(status_code=400, detail="URL must start with http:// or https://")
@@ -59,11 +62,10 @@ async def create_scraper(
 @router.get("", response_model=ScraperListResponse)
 async def list_scrapers(
     db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_user)
+    current_user: User = Depends(get_current_user),
+    tenant_id: Optional[int] = Depends(get_current_tenant)
 ):
     """Get all scrapers for current tenant."""
-    tenant_id = get_tenant_context()
-    
     scrapers = db.query(Scraper).filter(
         Scraper.tenant_id == tenant_id
     ).order_by(Scraper.created_at.desc()).all()
@@ -79,11 +81,10 @@ async def list_scrapers(
 async def get_scraper(
     scraper_id: int,
     db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_user)
+    current_user: User = Depends(get_current_user),
+    tenant_id: Optional[int] = Depends(get_current_tenant)
 ):
     """Get scraper by ID."""
-    tenant_id = get_tenant_context()
-    
     scraper = db.query(Scraper).filter(
         Scraper.id == scraper_id,
         Scraper.tenant_id == tenant_id
@@ -100,11 +101,10 @@ async def update_scraper(
     scraper_id: int,
     scraper_data: ScraperUpdate,
     db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_user)
+    current_user: User = Depends(get_current_user),
+    tenant_id: Optional[int] = Depends(get_current_tenant)
 ):
     """Update scraper configuration."""
-    tenant_id = get_tenant_context()
-    
     scraper = db.query(Scraper).filter(
         Scraper.id == scraper_id,
         Scraper.tenant_id == tenant_id
@@ -130,11 +130,10 @@ async def update_scraper(
 async def delete_scraper(
     scraper_id: int,
     db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_user)
+    current_user: User = Depends(get_current_user),
+    tenant_id: Optional[int] = Depends(get_current_tenant)
 ):
     """Delete a scraper."""
-    tenant_id = get_tenant_context()
-    
     scraper = db.query(Scraper).filter(
         Scraper.id == scraper_id,
         Scraper.tenant_id == tenant_id
@@ -164,11 +163,10 @@ async def test_scraper_selectors(
 async def run_scraper(
     run_request: ScraperRunRequest,
     db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_user)
+    current_user: User = Depends(get_current_user),
+    tenant_id: Optional[int] = Depends(get_current_tenant)
 ):
     """Execute a scraper and optionally import results as leads."""
-    tenant_id = get_tenant_context()
-    
     # Get scraper
     scraper = db.query(Scraper).filter(
         Scraper.id == run_request.scraper_id,
@@ -278,11 +276,10 @@ async def run_scraper(
 async def get_scraper_runs(
     scraper_id: int,
     db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_user)
+    current_user: User = Depends(get_current_user),
+    tenant_id: Optional[int] = Depends(get_current_tenant)
 ):
     """Get execution history for a scraper."""
-    tenant_id = get_tenant_context()
-    
     # Verify scraper exists and belongs to tenant
     scraper = db.query(Scraper).filter(
         Scraper.id == scraper_id,
@@ -303,11 +300,10 @@ async def get_scraper_runs(
 async def get_run_details(
     run_id: int,
     db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_user)
+    current_user: User = Depends(get_current_user),
+    tenant_id: Optional[int] = Depends(get_current_tenant)
 ):
     """Get details of a specific scraper run."""
-    tenant_id = get_tenant_context()
-    
     run = db.query(ScraperRun).filter(
         ScraperRun.id == run_id,
         ScraperRun.tenant_id == tenant_id

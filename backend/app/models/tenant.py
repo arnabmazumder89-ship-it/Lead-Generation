@@ -1,8 +1,9 @@
-from sqlalchemy import Column, Integer, String, DateTime, Boolean, JSON, Enum as SQLEnum
+from sqlalchemy import Column, Integer, String, DateTime, Boolean, Enum as SQLEnum
 from sqlalchemy.orm import relationship
 from datetime import datetime
 import enum
-from ..database.session import Base
+from ..database.base import Base
+from ..database.types import JSONType
 
 
 class SubscriptionPlan(str, enum.Enum):
@@ -53,8 +54,8 @@ class Tenant(Base):
     max_leads = Column(Integer, default=1000)
     
     # Tenant Settings
-    settings = Column(JSON, default={})  # Custom settings per tenant
-    features_enabled = Column(JSON, default={})  # Feature flags
+    settings = Column(JSONType, default={})  # Custom settings per tenant
+    features_enabled = Column(JSONType, default={})  # Feature flags
     
     # Tenant Status
     is_active = Column(Boolean, default=True)

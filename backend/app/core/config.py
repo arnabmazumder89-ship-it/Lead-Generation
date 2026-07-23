@@ -1,14 +1,18 @@
 from typing import Optional
+from urllib.parse import quote_plus
 
 from pydantic_settings import BaseSettings
 
 
 class Settings(BaseSettings):
     """Application settings loaded from environment variables."""
-    
+
     # Database
-    DATABASE_URL: str = "sqlite:///./app.db"
-    
+    # Leave DATABASE_URL unset to have it assembled from the POSTGRES_* values
+    # below. Set it explicitly to point at a managed instance (or anything else
+    # SQLAlchemy speaks) and it wins outright.
+    DATABASE_URL: Optional[str] = None
+
     # JWT
     JWT_SECRET: str
     JWT_ALGORITHM: str = "HS256"
@@ -58,13 +62,21 @@ class Settings(BaseSettings):
     CELERY_BROKER_URL: str = "redis://localhost:6379/1"
     CELERY_RESULT_BACKEND: str = "redis://localhost:6379/1"
     
-    # PostgreSQL Configuration (optional, defaults to SQLite)
-    POSTGRES_HOST: Optional[str] = None
+    # PostgreSQL Configuration
+    POSTGRES_HOST: str = "localhost"
     POSTGRES_PORT: int = 5432
-    POSTGRES_DB: Optional[str] = None
-    POSTGRES_USER: Optional[str] = None
-    POSTGRES_PASSWORD: Optional[str] = None
-    
+    POSTGRES_DB: str = "lead_generation"
+    POSTGRES_USER: str = "postgres"
+    POSTGRES_PASSWORD: str = "postgres"
+
+    # Connection pool. Postgres, unlike SQLite, holds real server-side
+    # connections, so the pool has to be bounded and recycled.
+    DB_POOL_SIZE: int = 10
+    DB_MAX_OVERFLOW: int = 20
+    DB_POOL_TIMEOUT: int = 30       # seconds to wait for a free connection
+    DB_POOL_RECYCLE: int = 1800     # drop connections older than 30 min
+    DB_ECHO: bool = False
+
     # Rate Limiting
     RATE_LIMIT_ENABLED: bool = True
     RATE_LIMIT_STORAGE_URL: str = "redis://localhost:6379/2"
@@ -91,6 +103,32 @@ class Settings(BaseSettings):
 
 
 settings = Settings()
+
+
+def _resolve_database_url(config: Settings) -> None:
+    """Fill in DATABASE_URL from the POSTGRES_* parts, and normalise the driver.
+
+    Hosted Postgres providers hand out ``postgres://`` URLs, which SQLAlchemy 2
+    no longer recognises, so rewrite those onto the psycopg2 driver rather than
+    failing at engine construction with an opaque error.
+    """
+    if not config.DATABASE_URL:
+        config.DATABASE_URL = (
+            f"postgresql+psycopg2://{quote_plus(config.POSTGRES_USER)}:"
+            f"{quote_plus(config.POSTGRES_PASSWORD)}@"
+            f"{config.POSTGRES_HOST}:{config.POSTGRES_PORT}/{config.POSTGRES_DB}"
+        )
+        return
+
+    url = config.DATABASE_URL.strip()
+    if url.startswith("postgres://"):
+        url = "postgresql+psycopg2://" + url[len("postgres://"):]
+    elif url.startswith("postgresql://"):
+        url = "postgresql+psycopg2://" + url[len("postgresql://"):]
+    config.DATABASE_URL = url
+
+
+_resolve_database_url(settings)
 
 
 def _apply_openai_aliases(config: Settings) -> None:

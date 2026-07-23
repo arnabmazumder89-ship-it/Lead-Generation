@@ -1,8 +1,9 @@
-from sqlalchemy import Column, Integer, String, DateTime, Text, ForeignKey, JSON, Enum as SQLEnum, Boolean
+from sqlalchemy import Column, Integer, String, DateTime, Text, ForeignKey, Enum as SQLEnum, Boolean
 from sqlalchemy.orm import relationship
 from datetime import datetime
 import enum
-from ..database.session import Base
+from ..database.base import Base
+from ..database.types import JSONType
 
 
 class AIConversationType(str, enum.Enum):
@@ -34,11 +35,11 @@ class AIConversation(Base):
     title = Column(String(255), nullable=True)  # Auto-generated or user-defined
     
     # Message Thread
-    messages = Column(JSON, default=[])  # Array of {role, content, timestamp}
+    messages = Column(JSONType, default=[])  # Array of {role, content, timestamp}
     
     # Context
     lead_id = Column(Integer, ForeignKey("leads.id"), nullable=True)  # If related to a lead
-    context_data = Column(JSON, default={})  # Additional context
+    context_data = Column(JSONType, default={})  # Additional context
     
     # Metadata
     tokens_used = Column(Integer, default=0)
@@ -99,7 +100,7 @@ class AIUsageLog(Base):
     cost_usd = Column(Integer, default=0)  # In cents
     
     # Request/Response
-    request_data = Column(JSON, default={})
+    request_data = Column(JSONType, default={})
     response_summary = Column(Text, nullable=True)
     
     # Status

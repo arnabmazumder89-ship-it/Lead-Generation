@@ -2,7 +2,7 @@ from sqlalchemy import Column, Integer, String, DateTime, ForeignKey, Enum as SQ
 from sqlalchemy.orm import relationship
 from datetime import datetime
 import enum
-from ..database.session import Base
+from ..database.base import Base
 
 
 class TenantRole(str, enum.Enum):

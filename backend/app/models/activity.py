@@ -1,8 +1,9 @@
-from sqlalchemy import Column, Integer, String, DateTime, ForeignKey, Enum, JSON
+from sqlalchemy import Column, Integer, String, DateTime, ForeignKey, Enum
 from sqlalchemy.orm import relationship
 from datetime import datetime
 import enum
 from ..database.base import Base
+from ..database.types import JSONType
 
 
 class ActivityType(str, enum.Enum):
@@ -24,7 +25,7 @@ class Activity(Base):
     user_id = Column(Integer, ForeignKey("users.id"), nullable=False)
     activity_type = Column(Enum(ActivityType), nullable=False)
     content = Column(String, nullable=False)
-    extra_data = Column(JSON, nullable=True)
+    extra_data = Column(JSONType, nullable=True)
     created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
     
     # Relationships

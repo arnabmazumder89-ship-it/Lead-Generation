@@ -1,6 +1,7 @@
 fastapi==0.109.0
 uvicorn[standard]==0.27.0
 sqlalchemy>=2.0.41  # 2.0.41+ required for Python 3.13/3.14 compatibility
+psycopg2-binary>=2.9.9  # PostgreSQL driver
 pydantic[email]>=2.11.0
 pydantic-settings>=2.4.0
 python-jose[cryptography]==3.3.0
@@ -22,6 +23,5 @@ lxml>=5.0.0
 redis>=5.0.0
 slowapi>=0.1.9
 celery>=5.3.0
-psycopg2-binary>=2.9.9
 prometheus-client>=0.19.0
 python-json-logger>=2.0.7

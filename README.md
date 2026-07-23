@@ -30,7 +30,7 @@ AI runs on Google Gemini; automation is webhook-based via n8n.
 | Frontend   | React + Vite + TypeScript + Tailwind CSS + Recharts |
 | Backend    | FastAPI + SQLAlchemy + Pydantic + JWT auth        |
 | AI         | Google Gemini (`GEMINI_API_KEY`)                  |
-| Database   | SQLite by default, swappable via `DATABASE_URL`   |
+| Database   | PostgreSQL 16 (SQLAlchemy; swappable via `DATABASE_URL`) |
 | Automation | n8n (webhooks)                                    |
 | Optional   | Redis (cache/rate-limit), Celery (background jobs) |
 
@@ -70,8 +70,35 @@ Lead-Generation-System/
 
 ## Setup
 
-**Prerequisites:** Python 3.10+ (repo currently runs 3.14), Node 18+. There is a
-single virtual environment: `backend/.venv`.
+**Prerequisites:** Python 3.10+ (repo currently runs 3.14), Node 18+, and Docker
+(for Postgres — or point `DATABASE_URL` at an instance you already run). There is
+a single virtual environment: `backend/.venv`.
+
+### Database
+
+Either point the app at a Postgres you already run, by setting one line in
+`backend/.env`:
+
+```env
+DATABASE_URL=postgresql://postgres:yourpassword@localhost:5432/leadgendb
+```
+
+The database itself has to exist (`CREATE DATABASE leadgendb;`); the app creates
+everything inside it. Bare `postgres://` and `postgresql://` URLs are rewritten
+onto the psycopg2 driver automatically, so paste-in URLs from hosted providers
+work as-is.
+
+Or start a throwaway one with Docker:
+
+```powershell
+docker compose up -d                # Postgres 16 on localhost:5432
+```
+
+The compose defaults (`postgres` / `postgres` / `lead_generation`) match the
+`POSTGRES_*` defaults in `backend/app/core/config.py`, so that path needs no
+configuration at all. Data lives in the `postgres_data` volume and survives
+`docker compose down`; add `-v` to wipe it. If port 5432 is already taken by a
+locally-installed Postgres, see [Troubleshooting](#troubleshooting).
 
 ### Backend
 
@@ -80,12 +107,13 @@ cd backend
 py -3 -m venv .venv                 # only if backend\.venv is missing
 .\.venv\Scripts\Activate.ps1
 pip install -r requirements.txt
+python setup_database.py            # create schema, indexes, and seed users
 ```
 
-`backend/.env` ships with working local defaults (SQLite + a dev JWT secret). The
-database (`app.db`) is created automatically on first start, seeding two default
-users. Add API keys to `.env` to unlock AI and web-search features — see
-[Configuration](#configuration).
+`setup_database.py` is idempotent — re-run it any time. The app also builds the
+schema on startup, so the script is really only needed when you want the extra
+composite indexes or a `--drop` reset. Add API keys to `backend/.env` to unlock
+AI and web-search features — see [Configuration](#configuration).
 
 ### Frontend
 
@@ -133,9 +161,23 @@ Other URLs: API root `http://localhost:8000` · Swagger `http://localhost:8000/d
 All settings live in `backend/.env`. Only two are required to boot:
 
 ```env
-DATABASE_URL=sqlite:///./app.db
 JWT_SECRET=change-me
 N8N_WEBHOOK_URL=http://localhost:5678/webhook/lead   # placeholder is fine if unused
+```
+
+The database connection defaults to the local Docker Postgres. Override the
+parts you need, or set `DATABASE_URL` to bypass them entirely:
+
+```env
+POSTGRES_HOST=localhost
+POSTGRES_PORT=5432
+POSTGRES_DB=lead_generation
+POSTGRES_USER=postgres
+POSTGRES_PASSWORD=postgres
+
+# Takes precedence over everything above. `postgres://` and `postgresql://`
+# URLs are rewritten onto the psycopg2 driver automatically.
+# DATABASE_URL=postgresql+psycopg2://user:pass@host:5432/dbname
 ```
 
 Optional integrations (each feature stays disabled until its key is set):
@@ -157,11 +199,13 @@ RAPIDAPI_KEY=                   # https://rapidapi.com/hub  (Yelp business searc
 # Optional infra (see Production & scaling)
 REDIS_HOST=localhost
 CELERY_BROKER_URL=redis://localhost:6379/1
-# DATABASE_URL=postgresql://user:pass@localhost/dbname
-```
 
-Switching databases needs no code changes — just set `DATABASE_URL` (PostgreSQL,
-MySQL, etc.).
+# Connection pool (Postgres only)
+DB_POOL_SIZE=10
+DB_MAX_OVERFLOW=20
+DB_POOL_RECYCLE=1800
+DB_ECHO=false                   # log every statement
+```
 
 ---
 
@@ -249,7 +293,8 @@ The backend includes optional high-scale features, all configured via `.env`:
 - **Background tasks** (Celery, `app/tasks/`) — scraper runs, AI processing, bulk
   enrichment, periodic cleanup.
 - **GZip compression**, **Prometheus metrics** (`/metrics`), **health** (`/health`).
-- **Database indexes** — `python migrations/add_performance_indexes.py`.
+- **Database indexes** — declared on the models; composite ones are created by
+  `python setup_database.py`.
 
 Running with the full stack:
 
@@ -265,9 +310,11 @@ celery -A app.core.celery_app worker --loglevel=info --pool=solo
 uvicorn app.main:app --host 0.0.0.0 --port 8000 --workers 4
 ```
 
-For higher scale: switch to PostgreSQL via `DATABASE_URL`, add a Redis cluster,
-run multiple FastAPI instances behind a load balancer, and serve static assets
-from a CDN.
+For higher scale: point `DATABASE_URL` at a managed Postgres with a read replica,
+add a Redis cluster, run multiple FastAPI instances behind a load balancer, and
+serve static assets from a CDN. Size `DB_POOL_SIZE` against the server's
+`max_connections` — every worker process opens its own pool, so the real ceiling
+is `workers × (DB_POOL_SIZE + DB_MAX_OVERFLOW)`.
 
 ---
 
@@ -306,8 +353,16 @@ option), so a run always returns a usable, mixed-tier batch. Each lead stores it
 - **Activation blocked** — run once per terminal:
   `Set-ExecutionPolicy -Scope Process Bypass`, then activate again.
 - **Frontend can't reach the API** — confirm the backend is up on port 8000.
-- **Database errors** — delete `backend/app.db` and restart; it's recreated with the
-  default users.
+- **`could not connect to server` / `connection refused`** — Postgres isn't up.
+  Run `docker compose up -d` from the repo root and check `docker compose ps`.
+- **`password authentication failed for user "postgres"`** — usually means another
+  Postgres already owns port 5432 (a locally-installed service will), so you're
+  talking to that one instead of the container. Check with
+  `netstat -ano | findstr :5432`. Either stop the local service, or move the
+  container: put `POSTGRES_HOST_PORT=5433` in a repo-root `.env` and
+  `POSTGRES_PORT=5433` in `backend/.env`, then `docker compose up -d`.
+- **Want a clean database** — `python setup_database.py --drop` (drops every table,
+  then recreates and reseeds), or `docker compose down -v` to delete the volume.
 - **AI features disabled** — set `GEMINI_API_KEY` in `.env` and restart; verify at
   `http://localhost:8000/ai/status`.
 - **Port 5173 in use** — stop the other process or run `npm run dev -- --port 5174`.

@@ -3,7 +3,7 @@ from typing import List, Optional, Dict, Any
 from datetime import datetime
 import uuid
 from ..models.lead import Lead, LeadStatus
-from ..models.activity import Activity
+from ..models.activity import Activity, ActivityType
 from ..schemas.lead import LeadCreate, LeadUpdate, BulkLeadCreate, LeadImportResult
 
 
@@ -106,29 +106,36 @@ class LeadService:
         if not lead:
             return None
         
-        # Track changes for activity log
+        # Track changes for activity log. The type reflects the most specific
+        # thing that happened, so the timeline can render the right icon.
         changes = []
-        
+        activity_type = ActivityType.NOTE
+
         if lead_data.status is not None and lead.status != lead_data.status:
-            changes.append(f"Status changed from {lead.status} to {lead_data.status}")
+            old_status = lead.status.value if lead.status else None
+            new_status = getattr(lead_data.status, "value", lead_data.status)
+            changes.append(f"Status changed from {old_status} to {new_status}")
             lead.status = lead_data.status
-        
+            activity_type = ActivityType.STATUS_CHANGE
+
         if lead_data.assigned_to is not None and lead.assigned_to != lead_data.assigned_to:
             changes.append(f"Assigned to user {lead_data.assigned_to}")
             lead.assigned_to = lead_data.assigned_to
-        
+            activity_type = ActivityType.ASSIGNMENT
+
         if lead_data.notes:
             changes.append(f"Note: {lead_data.notes}")
-        
+
         # Log activity
         if changes:
             activity = Activity(
                 lead_id=lead_id,
-                action="; ".join(changes),
-                performed_by=user_id
+                user_id=user_id,
+                activity_type=activity_type,
+                content="; ".join(changes),
             )
             db.add(activity)
-        
+
         db.commit()
         db.refresh(lead)
         return lead

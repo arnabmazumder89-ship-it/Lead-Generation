@@ -1,8 +1,9 @@
-from sqlalchemy import Column, Integer, String, DateTime, ForeignKey, Enum as SQLEnum, JSON
+from sqlalchemy import Column, Integer, String, DateTime, ForeignKey, Enum as SQLEnum
 from sqlalchemy.orm import relationship
 from datetime import datetime
 import enum
 from ..database.base import Base
+from ..database.types import JSONType
 
 
 class LeadStatus(str, enum.Enum):
@@ -37,7 +38,7 @@ class Lead(Base):
     # Import tracking fields
     source_id = Column(String, nullable=True, index=True)  # External ID from source platform
     import_batch_id = Column(String, nullable=True, index=True)  # Batch ID for grouped imports
-    extra_data = Column(JSON, nullable=True)  # Additional source-specific data
+    extra_data = Column(JSONType, nullable=True)  # Additional source-specific data
     
     # Relationships
     tenant = relationship("Tenant", back_populates="leads")

@@ -1,9 +1,9 @@
 from sqlalchemy.orm import Session
 from ..core.security import get_password_hash
-from ..models.user import User
-from ..models.lead import Lead
-from ..models.activity import Activity
-from ..models.tenant import Tenant, SubscriptionPlan, SubscriptionStatus
+# Import the whole registry, not just the models used below: create_all() only
+# builds tables that are already registered on the metadata.
+from .. import models  # noqa: F401
+from ..models import User, Tenant, SubscriptionPlan, SubscriptionStatus, TenantRole
 from .base import Base
 from .session import engine
 
@@ -12,7 +12,7 @@ def init_db(db: Session) -> None:
     """Initialize database with tables and seed data."""
     # Create all tables
     Base.metadata.create_all(bind=engine)
-    
+
     # Check if default tenant exists
     default_tenant = db.query(Tenant).filter(Tenant.slug == "default").first()
     if not default_tenant:
@@ -40,7 +40,7 @@ def init_db(db: Session) -> None:
             email="admin@example.com",
             password_hash=get_password_hash("admin123"),
             role="admin",
-            tenant_role="owner"
+            tenant_role=TenantRole.OWNER
         )
         db.add(admin)
         
@@ -51,7 +51,7 @@ def init_db(db: Session) -> None:
             email="sales@example.com",
             password_hash=get_password_hash("sales123"),
             role="sales",
-            tenant_role="member"
+            tenant_role=TenantRole.MEMBER
         )
         db.add(sales)
         

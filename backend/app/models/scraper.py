@@ -1,7 +1,8 @@
 """Scraper model for web scraping configurations."""
-from sqlalchemy import Column, Integer, String, Boolean, Text, DateTime, ForeignKey, JSON
+from sqlalchemy import Column, Integer, String, Boolean, Text, DateTime, ForeignKey
 from datetime import datetime
 from ..database.base import Base
+from ..database.types import JSONType
 
 
 class Scraper(Base):
@@ -23,7 +24,7 @@ class Scraper(Base):
     is_active = Column(Boolean, default=True)
     
     # CSS Selectors for data extraction
-    selectors = Column(JSON, nullable=False)  # {"name": ".person-name", "email": ".email", etc.}
+    selectors = Column(JSONType, nullable=False)  # {"name": ".person-name", "email": ".email", etc.}
     
     # Pagination
     pagination_enabled = Column(Boolean, default=False)
@@ -73,6 +74,6 @@ class ScraperRun(Base):
     error_message = Column(Text, nullable=True)
     
     # Raw results (JSON array of scraped data)
-    results = Column(JSON, nullable=True)
+    results = Column(JSONType, nullable=True)
     
     created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
