@@ -112,6 +112,29 @@ class ScrapeResult:
         }
 
 
+class BlockedAddress(requests.RequestException):
+    """A hop (the URL or a redirect target) points inside the network."""
+
+
+def safe_request(method: str, url: str, max_redirects: int = 5, **kwargs) -> requests.Response:
+    """requests.request with the SSRF guard applied to every redirect hop.
+
+    ponytail: resolves DNS twice (check, then connect), so a rebinding DNS
+    server can still swap the IP between them; pin the validated IP in a
+    transport adapter if targets come from untrusted users.
+    """
+    kwargs["allow_redirects"] = False
+    for _ in range(max_redirects + 1):
+        allowed, why = is_public_host(url)
+        if not allowed:
+            raise BlockedAddress(why)
+        response = requests.request(method, url, **kwargs)
+        if not response.is_redirect:
+            return response
+        url = urljoin(url, response.headers["Location"])
+    raise requests.TooManyRedirects(f"More than {max_redirects} redirects.")
+
+
 def is_public_host(url: str) -> Tuple[bool, str]:
     """Reject targets that point back inside the network.
 
@@ -201,8 +224,8 @@ class WebScraperService:
             try:
                 # RobotFileParser.read() uses urllib with no timeout, so a
                 # slow-loris robots.txt would hang the worker indefinitely.
-                response = requests.get(
-                    urljoin(root, "/robots.txt"), headers=self.headers, timeout=10
+                response = safe_request(
+                    "GET", urljoin(root, "/robots.txt"), headers=self.headers, timeout=10
                 )
                 if response.status_code >= 400:
                     parser.parse([])  # nothing published -> allow
@@ -226,7 +249,7 @@ class WebScraperService:
             )
 
         try:
-            response = requests.get(url, headers=self.headers, timeout=30)
+            response = safe_request("GET", url, headers=self.headers, timeout=30)
 
             # Back off once on an explicit throttle, then give up cleanly.
             if response.status_code in (429, 503):
@@ -236,7 +259,7 @@ class WebScraperService:
                     self.MAX_RETRY_WAIT_SECONDS,
                 )
                 time.sleep(delay)
-                response = requests.get(url, headers=self.headers, timeout=30)
+                response = safe_request("GET", url, headers=self.headers, timeout=30)
                 if response.status_code in (429, 503):
                     return None, ScrapeError(
                         url=url,
@@ -270,6 +293,10 @@ class WebScraperService:
             response.raise_for_status()
             return response, None
 
+        except BlockedAddress as exc:
+            return None, ScrapeError(
+                url=url, stage="fetch", kind="blocked_address", message=str(exc)
+            )
         except requests.Timeout:
             return None, ScrapeError(
                 url=url, stage="fetch", kind="timeout",
@@ -519,14 +546,10 @@ class WebScraperService:
     def validate_url(self, url: str) -> bool:
         """Validate that URL is accessible."""
         try:
-            response = requests.head(
-                url, headers=self.headers, timeout=10, allow_redirects=True
-            )
+            response = safe_request("HEAD", url, headers=self.headers, timeout=10)
             if response.status_code < 400:
                 return True
-            response = requests.get(
-                url, headers=self.headers, timeout=10, allow_redirects=True
-            )
+            response = safe_request("GET", url, headers=self.headers, timeout=10)
             return response.status_code < 400
         except requests.RequestException:
             return False
@@ -534,7 +557,7 @@ class WebScraperService:
     def get_page_title(self, url: str) -> Optional[str]:
         """Get page title for preview."""
         try:
-            response = requests.get(url, headers=self.headers, timeout=10)
+            response = safe_request("GET", url, headers=self.headers, timeout=10)
             soup = BeautifulSoup(response.content, "html.parser")
             title = soup.find("title")
             return title.get_text(strip=True) if title else None

@@ -6,6 +6,7 @@ Direct API integration (alternative to n8n workflows).
 Optimized for performance with connection pooling, caching, and parallel execution.
 """
 import os
+import re
 import requests
 from typing import List, Dict, Any, Optional
 import feedparser
@@ -2444,7 +2445,8 @@ def _record_platform_error(
     trace was a line in the server console.
     """
     status = getattr(getattr(exc, "response", None), "status_code", None)
-    text = str(exc)
+    # Request URLs carry API keys as query params (?key=...); never echo them.
+    text = re.sub(r"([?&](?:key|api_key|apikey|token|access_token)=)[^&\s'\"]+", r"\1REDACTED", str(exc))
 
     # A configuration failure the operator can actually fix — keep the full
     # message (it carries the console URL and the exact remedy) rather than the
