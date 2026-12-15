@@ -115,13 +115,18 @@ class LeadService:
     @staticmethod
     def get_leads(db: Session, tenant_id: Optional[int] = None, skip: int = 0, limit: int = 100) -> tuple[List[Lead], int]:
         """Get all leads with pagination and optional tenant filtering."""
-        query = db.query(Lead)
-        if tenant_id:
-            query = query.filter(Lead.tenant_id == tenant_id)
+        query = LeadService._tenant_filter(db.query(Lead), tenant_id)
         total = query.count()
         leads = query.offset(skip).limit(limit).all()
         return leads, total
     
+    @staticmethod
+    def _tenant_filter(query, tenant_id: Optional[int]):
+        """Fail closed: a user with no tenant sees only tenant-less leads, not everyone's."""
+        if tenant_id is None:
+            return query.filter(Lead.tenant_id.is_(None))
+        return query.filter(Lead.tenant_id == tenant_id)
+
     @staticmethod
     def _scoped(db: Session, lead_id: int, tenant_id: Optional[int]):
         """A single lead, constrained to the caller's tenant.
@@ -130,9 +135,7 @@ class LeadService:
         from another tenant can't be confirmed to exist by probing.
         """
         query = db.query(Lead).filter(Lead.id == lead_id)
-        if tenant_id is not None:
-            query = query.filter(Lead.tenant_id == tenant_id)
-        return query.first()
+        return LeadService._tenant_filter(query, tenant_id).first()
 
     @staticmethod
     def get_lead_by_id(db: Session, lead_id: int, tenant_id: Optional[int] = None) -> Optional[Lead]:
@@ -142,10 +145,7 @@ class LeadService:
     @staticmethod
     def get_all_leads(db: Session, tenant_id: Optional[int] = None) -> List[Lead]:
         """Return all leads for optional tenant scope without pagination."""
-        query = db.query(Lead)
-        if tenant_id:
-            query = query.filter(Lead.tenant_id == tenant_id)
-        return query.all()
+        return LeadService._tenant_filter(db.query(Lead), tenant_id).all()
     
     @staticmethod
     def update_lead(db: Session, lead_id: int, lead_data: LeadUpdate, user_id: int,

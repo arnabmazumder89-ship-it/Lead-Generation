@@ -2005,9 +2005,9 @@ class GoogleSearchIntegration:
             # Extract company name from title (usually "Company Name - ...")
             company_name = title.split(" - ")[0].split(" | ")[0].strip()
             
-            # Generate email placeholder from domain
-            clean_domain = domain.replace("www.", "")
-            placeholder_email = f"contact@{clean_domain}" if clean_domain else "contact@website.search"
+            # No address is published; never guess contact@{domain} — that is
+            # a deliverable mailbox at a real company nobody opted in from.
+            placeholder_email = synthetic_email("google_search", url or title)
             
             lead = {
                 "name": company_name or title,

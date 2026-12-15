@@ -7,7 +7,6 @@ distinguishable so deduplication works across repeat runs.
 """
 import hashlib
 from typing import Dict, Iterable, Optional
-from urllib.parse import urlparse
 
 # Fields that identify *who* a record is about. Volatile columns — price,
 # "posted 3 days ago", view counts, ratings — are deliberately excluded:
@@ -67,16 +66,10 @@ def placeholder_email(identity: str, source_url: str = "") -> str:
     placeholder collided on the email index, so deduplication discarded every
     row after the first.
 
-    Hosts that aren't a normal domain — an IP, a bare hostname, IPv6 — fall
-    back to a sentinel: pydantic's EmailStr rejects `user@127.0.0.1` and
-    `user@localhost`, and the resulting ValidationError surfaced as an opaque
-    500 during import.
+    Always on a reserved example.com domain: putting the scraped site's own
+    domain here produced a deliverable address at a real company (catch-all
+    mailboxes accept anything) that nobody consented to being contacted at.
+    `source_url` is kept for callers; the source lives in extra_data.
     """
     digest = hashlib.sha1(identity.encode("utf-8")).hexdigest()[:10]
-    host = urlparse(source_url).hostname or "" if source_url else ""
-    if host.startswith("www."):
-        host = host[4:]
-
-    is_domain = "." in host and not host.replace(".", "").isdigit()
-    domain = host if is_domain else "scraped.example.com"
-    return f"scraped+{digest}@{domain}"
+    return f"scraped+{digest}@scraped.example.com"
