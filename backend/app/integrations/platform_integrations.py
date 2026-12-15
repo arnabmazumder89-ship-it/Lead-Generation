@@ -13,6 +13,7 @@ from datetime import datetime
 import time
 from functools import lru_cache
 from concurrent.futures import ThreadPoolExecutor, as_completed
+from ..services.lead_identity import synthetic_email
 
 # Performance optimizations
 # Reusable HTTP session with connection pooling
@@ -457,6 +458,7 @@ class LinkedInIntegration:
             payload = response.json() or {}
         except requests.RequestException as exc:
             print(f"LinkedIn search error: {exc}")
+            raise
             return []
 
         leads: List[Dict[str, Any]] = []
@@ -476,7 +478,7 @@ class LinkedInIntegration:
 
             slug_source = company_name or person.get("full_name") or person.get("name") or "linkedin"
             slug = "".join(ch for ch in slug_source.lower() if ch.isalnum()) or "linkedin"
-            email = f"contact@{slug}.linkedin"
+            email = synthetic_email("linkedin", slug)
 
             leads.append(
                 {
@@ -695,7 +697,7 @@ class UpworkIntegration:
             
             lead = {
                 "name": entry.get('client_name', 'Unknown Client'),
-                "email": "contact@upwork.client",  # Upwork doesn't expose emails
+                "email": synthetic_email("upwork", str(source_id)),  # Upwork exposes no address
                 "phone": "N/A",
                 "source": "upwork",
                 "source_id": source_id,
@@ -825,7 +827,7 @@ class FreelancerIntegration:
                 
                 lead = {
                     "name": entry.get('author', 'Freelancer Client'),
-                    "email": "contact@freelancer.client",
+                    "email": synthetic_email("freelancer", str(source_id)),
                     "phone": "N/A",
                     "source": "freelancer",
                     "source_id": source_id,
@@ -915,8 +917,8 @@ class RemoteOKIntegration:
                     source_id = job_url.split('/remote-jobs/')[-1]
                 
                 lead = {
-                    "name": f"Hiring Manager at {company}",
-                    "email": "jobs@remoteok.contact",
+                    "name": company,
+                    "email": synthetic_email("remoteok", str(source_id)),
                     "phone": "N/A",
                     "source": "remoteok",
                     "source_id": source_id,
@@ -966,8 +968,8 @@ class WeWorkRemotelyIntegration:
                 source_id = job_url.split('/')[-1] if job_url else None
                 
                 lead = {
-                    "name": f"Hiring Manager at {company}",
-                    "email": "contact@weworkremotely.client",
+                    "name": company,
+                    "email": synthetic_email("weworkremotely", str(source_id)),
                     "phone": "N/A",
                     "source": "weworkremotely",
                     "source_id": source_id,
@@ -1100,6 +1102,7 @@ class YellowPagesIntegration:
             # Handle 403 gracefully
             if response.status_code == 403:
                 print(f"⚠️  Yellow Pages blocked request (403) - site may be blocking scrapers")
+                response.raise_for_status()
                 return []
             
             response.raise_for_status()
@@ -1133,7 +1136,7 @@ class YellowPagesIntegration:
                     
                     # Generate email placeholder
                     slug = "".join(ch for ch in name.lower() if ch.isalnum()) or "business"
-                    placeholder_email = f"info@{slug[:30]}.com"
+                    placeholder_email = synthetic_email("yellowpages", slug)
                     
                     lead = {
                         "name": name,
@@ -1163,6 +1166,8 @@ class YellowPagesIntegration:
             
         except requests.RequestException as e:
             print(f"Yellow Pages scraping error: {e}")
+            # Re-raise so the caller can distinguish "blocked" from "no results".
+            raise
             return []
         except Exception as e:
             print(f"Yellow Pages parsing error: {e}")
@@ -1236,7 +1241,7 @@ class GitHubIntegration:
                 # Generate email placeholder if not available
                 if not email:
                     slug = user.get("login", "user").lower()
-                    email = f"{slug}@github.dev"
+                    email = synthetic_email("github", slug)
                 
                 lead = {
                     "name": name,
@@ -1265,6 +1270,8 @@ class GitHubIntegration:
             
         except Exception as e:
             print(f"GitHub search error: {e}")
+            # Re-raise so the caller can distinguish "blocked" from "no results".
+            raise
             return []
 
 
@@ -1355,7 +1362,15 @@ class HackerNewsIntegration:
                     
                     # Try to extract email
                     email_match = re.search(r'[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}', clean_text)
-                    email = email_match.group(0) if email_match else f"jobs@{company.lower().replace(' ', '')[:20]}.com"
+                    email = (
+                        email_match.group(0)
+                        if email_match
+                        # Guessing jobs@<company>.com produced malformed values
+                        # ("jobs@notion|engineer,desi.com") that failed
+                        # validation, and worse, occasionally a *valid*
+                        # address at a real company nobody opted in to.
+                        else synthetic_email("hackernews", str(comment_id))
+                    )
                     
                     # Try to extract location
                     location_match = re.search(r'(Remote|REMOTE|SF|San Francisco|NYC|New York|London|Berlin|Austin)', clean_text)
@@ -1389,6 +1404,8 @@ class HackerNewsIntegration:
             
         except Exception as e:
             print(f"Hacker News search error: {e}")
+            # Re-raise so the caller can distinguish "blocked" from "no results".
+            raise
             return []
 
 
@@ -1448,6 +1465,7 @@ class ProductHuntIntegration:
             # Handle 403 gracefully
             if response.status_code == 403:
                 print(f"⚠️  Product Hunt blocked request (403) - site may require authentication")
+                response.raise_for_status()
                 return []
             
             response.raise_for_status()
@@ -1466,7 +1484,7 @@ class ProductHuntIntegration:
                 
                 # Generate placeholder email
                 slug = "".join(ch for ch in title.lower() if ch.isalnum())[:20]
-                email = f"hello@{slug}.com"
+                email = synthetic_email("producthunt", slug)
                 
                 lead = {
                     "name": title,
@@ -1490,6 +1508,8 @@ class ProductHuntIntegration:
             
         except Exception as e:
             print(f"Product Hunt search error: {e}")
+            # Re-raise so the caller can distinguish "blocked" from "no results".
+            raise
             return []
 
 
@@ -1511,9 +1531,39 @@ class RedditIntegration:
         if hasattr(self, 'initialized'):
             return
         self.session = get_http_session()
-        self.enabled = True
+        self.client_id = os.getenv("REDDIT_CLIENT_ID")
+        self.client_secret = os.getenv("REDDIT_CLIENT_SECRET")
+        # A descriptive UA is required by Reddit's API rules.
+        self.user_agent = os.getenv(
+            "REDDIT_USER_AGENT", "leadgen/1.0 (lead discovery)"
+        )
+        self._token = None
+        # Reddit closed unauthenticated .json access — every request now returns
+        # 403 regardless of user-agent, so credentials are not optional.
+        self.enabled = bool(self.client_id and self.client_secret)
         self.initialized = True
-        print(f"✅ Reddit search enabled (FREE)")
+        if self.enabled:
+            print("✅ Reddit search enabled (OAuth)")
+        else:
+            print(
+                "⚠️  Reddit disabled — set REDDIT_CLIENT_ID and "
+                "REDDIT_CLIENT_SECRET (free: reddit.com/prefs/apps, type 'script')"
+            )
+
+    def _get_token(self) -> Optional[str]:
+        """Fetch an app-only OAuth token (client_credentials)."""
+        if self._token:
+            return self._token
+        response = requests.post(
+            "https://www.reddit.com/api/v1/access_token",
+            auth=(self.client_id, self.client_secret),
+            data={"grant_type": "client_credentials"},
+            headers={"User-Agent": self.user_agent},
+            timeout=15,
+        )
+        response.raise_for_status()
+        self._token = response.json().get("access_token")
+        return self._token
     
     def search_posts(self, query: str = "hiring", subreddit: str = None, limit: int = 50) -> List[Dict[str, Any]]:
         """
@@ -1533,11 +1583,20 @@ class RedditIntegration:
         leads = []
         
         try:
-            # Use JSON API (no auth needed for public data)
+            if not self.enabled:
+                raise ValueError(
+                    "Reddit needs OAuth credentials. Set REDDIT_CLIENT_ID and "
+                    "REDDIT_CLIENT_SECRET in .env — create a free 'script' app "
+                    "at https://www.reddit.com/prefs/apps"
+                )
+
+            # oauth.reddit.com with a bearer token. www.reddit.com/*.json now
+            # returns 403 to every unauthenticated client.
+            base = "https://oauth.reddit.com"
             if subreddit:
-                search_url = f"{self.BASE_URL}/r/{subreddit}/search.json"
+                search_url = f"{base}/r/{subreddit}/search"
             else:
-                search_url = f"{self.BASE_URL}/search.json"
+                search_url = f"{base}/search"
             
             params = {
                 "q": query,
@@ -1546,7 +1605,10 @@ class RedditIntegration:
                 "restrict_sr": "on" if subreddit else "off"
             }
             
-            headers = {"User-Agent": "LeadGenBot/1.0"}
+            headers = {
+                "User-Agent": self.user_agent,
+                "Authorization": f"Bearer {self._get_token()}",
+            }
             response = self.session.get(search_url, params=params, headers=headers, timeout=15)
             response.raise_for_status()
             data = response.json()
@@ -1592,6 +1654,8 @@ class RedditIntegration:
             
         except Exception as e:
             print(f"Reddit search error: {e}")
+            # Re-raise so the caller can distinguish "blocked" from "no results".
+            raise
             return []
 
 
@@ -1658,7 +1722,7 @@ class DevToIntegration:
                 profile_url = f"https://dev.to/{username}"
                 
                 # Generate email placeholder
-                email = f"{username}@dev.to"
+                email = synthetic_email("devto", username)
                 
                 lead = {
                     "name": name,
@@ -1687,6 +1751,8 @@ class DevToIntegration:
             
         except Exception as e:
             print(f"Dev.to search error: {e}")
+            # Re-raise so the caller can distinguish "blocked" from "no results".
+            raise
             return []
 
 
@@ -1754,7 +1820,7 @@ class DribbbleIntegration:
                 username = username_match.group(1) if username_match else author.lower().replace(' ', '')
                 
                 profile_url = f"{self.BASE_URL}/{username}"
-                email = f"{username}@dribbble.design"
+                email = synthetic_email("dribbble", username)
                 
                 lead = {
                     "name": author,
@@ -1779,6 +1845,8 @@ class DribbbleIntegration:
             
         except Exception as e:
             print(f"Dribbble search error: {e}")
+            # Re-raise so the caller can distinguish "blocked" from "no results".
+            raise
             return []
 
 
@@ -1801,7 +1869,10 @@ class GoogleSearchIntegration:
     def __init__(self, api_key: Optional[str] = None, cx: Optional[str] = None):
         if hasattr(self, 'initialized'):
             return
-        self.api_key = api_key or os.getenv("GOOGLE_API_KEY")
+        # Prefer a dedicated Custom Search key; fall back to the shared key so
+        # single-key setups keep working. Custom Search can't share a
+        # Maps-restricted key (it's not a Maps Platform API).
+        self.api_key = api_key or os.getenv("GOOGLE_SEARCH_API_KEY") or os.getenv("GOOGLE_API_KEY")
         self.cx = cx or os.getenv("GOOGLE_SEARCH_ENGINE_ID")
         self.session = get_http_session()
         self.enabled = bool(
@@ -1858,18 +1929,61 @@ class GoogleSearchIntegration:
                 params=params,
                 timeout=10
             )
+
+            # A 403 from Custom Search has two distinct causes, and Google's
+            # message tells them apart. Steering the operator to the wrong one
+            # wastes a lot of time (the same key works for Places either way),
+            # so classify it:
+            #   * "…are blocked"  -> API_KEY_SERVICE_BLOCKED: the key's API
+            #     restrictions don't allow Custom Search. Fix on the key.
+            #   * "has not been used… or it is disabled" -> the API isn't
+            #     enabled on the project. Fix in the API library.
+            if response.status_code == 403:
+                detail = ""
+                try:
+                    detail = response.json().get("error", {}).get("message", "")
+                except Exception:
+                    pass
+                low = detail.lower()
+                enable_url = (
+                    "https://console.cloud.google.com/apis/library/"
+                    "customsearch.googleapis.com"
+                )
+                if "block" in low or "restrict" in low:
+                    guidance = (
+                        "Google Custom Search is blocked by this API key's "
+                        "restrictions — the key is allowed to call Maps/Places "
+                        "but not the Custom Search API. Fix: on the key used "
+                        "for search (GOOGLE_SEARCH_API_KEY if set, otherwise "
+                        "GOOGLE_API_KEY), add 'Custom Search API' to its allowed "
+                        "APIs (or set 'Don't restrict key'). Custom Search is "
+                        "not a Maps product, so it can't live on a Maps-only "
+                        f"key. Also ensure it's enabled: {enable_url}."
+                    )
+                else:
+                    guidance = (
+                        "Google Custom Search API is not enabled for this key's "
+                        f"project. Enable it at {enable_url} (it is separate "
+                        "from the Places API)."
+                    )
+                raise RuntimeError(
+                    guidance + (f" Google said: {detail}" if detail else "")
+                )
+
             response.raise_for_status()
             data = response.json()
-            
+
             items = data.get("items", [])
             leads = self._transform_to_leads(items, query)
-            
+
             print(f"Google Search found {len(leads)} results for: {query}")
             return leads
-            
+
         except requests.RequestException as e:
             print(f"Google Search API error: {e}")
-            return []
+            # Re-raise so search_all_platforms can classify and report it,
+            # rather than reporting an empty result as "found nothing".
+            raise
     
     def _transform_to_leads(
         self, 
@@ -1956,13 +2070,9 @@ def fetch_freelancer_leads(search_query: str = "automation crm") -> List[Dict[st
 
 def fetch_google_search_leads(query: str = "software companies", num_results: int = 10) -> List[Dict[str, Any]]:
     """Fetch leads using Google Custom Search API."""
-    try:
-        google = GoogleSearchIntegration()
-        if google.enabled:
-            return google.search_websites(query=query, num_results=num_results)
-    except Exception as e:
-        print(f"Google Search error: {e}")
-    return []
+    google = GoogleSearchIntegration()
+    if google.enabled:
+        return google.search_websites(query=query, num_results=num_results)
 
 
 def fetch_yellow_pages_leads(
@@ -1971,12 +2081,8 @@ def fetch_yellow_pages_leads(
     limit: int = 30
 ) -> List[Dict[str, Any]]:
     """Fetch leads from Yellow Pages (FREE - no API key needed)."""
-    try:
-        yp = YellowPagesIntegration()
-        return yp.search_businesses(term=term, location=location, limit=limit)
-    except Exception as e:
-        print(f"Yellow Pages error: {e}")
-    return []
+    yp = YellowPagesIntegration()
+    return yp.search_businesses(term=term, location=location, limit=limit)
 
 
 def fetch_github_leads(
@@ -1985,12 +2091,8 @@ def fetch_github_leads(
     limit: int = 30
 ) -> List[Dict[str, Any]]:
     """Fetch developer leads from GitHub (FREE)."""
-    try:
-        gh = GitHubIntegration()
-        return gh.search_users(query=query, location=location, limit=limit)
-    except Exception as e:
-        print(f"GitHub error: {e}")
-    return []
+    gh = GitHubIntegration()
+    return gh.search_users(query=query, location=location, limit=limit)
 
 
 def fetch_hackernews_leads(
@@ -1998,12 +2100,8 @@ def fetch_hackernews_leads(
     limit: int = 50
 ) -> List[Dict[str, Any]]:
     """Fetch hiring leads from Hacker News (FREE)."""
-    try:
-        hn = HackerNewsIntegration()
-        return hn.search_who_is_hiring(keywords=keywords, limit=limit)
-    except Exception as e:
-        print(f"Hacker News error: {e}")
-    return []
+    hn = HackerNewsIntegration()
+    return hn.search_who_is_hiring(keywords=keywords, limit=limit)
 
 
 def fetch_producthunt_leads(
@@ -2011,12 +2109,8 @@ def fetch_producthunt_leads(
     limit: int = 30
 ) -> List[Dict[str, Any]]:
     """Fetch startup leads from Product Hunt (FREE)."""
-    try:
-        ph = ProductHuntIntegration()
-        return ph.search_products(category=category, limit=limit)
-    except Exception as e:
-        print(f"Product Hunt error: {e}")
-    return []
+    ph = ProductHuntIntegration()
+    return ph.search_products(category=category, limit=limit)
 
 
 def fetch_reddit_leads(
@@ -2025,12 +2119,8 @@ def fetch_reddit_leads(
     limit: int = 50
 ) -> List[Dict[str, Any]]:
     """Fetch leads from Reddit (FREE)."""
-    try:
-        reddit = RedditIntegration()
-        return reddit.search_posts(query=query, subreddit=subreddit, limit=limit)
-    except Exception as e:
-        print(f"Reddit error: {e}")
-    return []
+    reddit = RedditIntegration()
+    return reddit.search_posts(query=query, subreddit=subreddit, limit=limit)
 
 
 def fetch_devto_leads(
@@ -2038,12 +2128,8 @@ def fetch_devto_leads(
     limit: int = 30
 ) -> List[Dict[str, Any]]:
     """Fetch developer leads from Dev.to (FREE)."""
-    try:
-        devto = DevToIntegration()
-        return devto.search_articles(tag=tag, limit=limit)
-    except Exception as e:
-        print(f"Dev.to error: {e}")
-    return []
+    devto = DevToIntegration()
+    return devto.search_articles(tag=tag, limit=limit)
 
 
 def fetch_dribbble_leads(
@@ -2051,12 +2137,8 @@ def fetch_dribbble_leads(
     limit: int = 30
 ) -> List[Dict[str, Any]]:
     """Fetch designer leads from Dribbble (FREE)."""
-    try:
-        dribbble = DribbbleIntegration()
-        return dribbble.search_designers(tag=tag, limit=limit)
-    except Exception as e:
-        print(f"Dribbble error: {e}")
-    return []
+    dribbble = DribbbleIntegration()
+    return dribbble.search_designers(tag=tag, limit=limit)
 
 
 def fetch_remoteok_leads(tag: str = "dev") -> List[Dict[str, Any]]:
@@ -2199,7 +2281,7 @@ def get_available_platforms() -> Dict[str, Dict[str, Any]]:
             "type": "api",
             "category": "Website Search",
             "tier": "premium",
-            "configured": bool(os.getenv("GOOGLE_API_KEY") and os.getenv("GOOGLE_SEARCH_ENGINE_ID")),
+            "configured": bool((os.getenv("GOOGLE_SEARCH_API_KEY") or os.getenv("GOOGLE_API_KEY")) and os.getenv("GOOGLE_SEARCH_ENGINE_ID")),
             "requires_api_key": True,
             "features": ["website_search", "company_discovery", "contact_extraction"]
         },
@@ -2208,7 +2290,15 @@ def get_available_platforms() -> Dict[str, Dict[str, Any]]:
             "type": "scraping",
             "category": "Local Business",
             "tier": "free",
-            "configured": True,
+            # yellowpages.com returns 403 to automated requests regardless of
+            # user-agent, so every search wasted a round trip and reported a
+            # failure. `configured` is what puts a platform in the default
+            # search list, so it has to be False to actually drop it.
+            "configured": False,
+            "unavailable_reason": (
+                "Yellow Pages blocks automated access (HTTP 403). Needs a "
+                "residential proxy or an official API to re-enable."
+            ),
             "requires_api_key": False,
             "features": ["business_search", "location_based", "contact_info", "categories"]
         },
@@ -2240,12 +2330,19 @@ def get_available_platforms() -> Dict[str, Dict[str, Any]]:
             "features": ["startup_discovery", "product_launches", "maker_leads"]
         },
         "reddit": {
+            "configured": bool(
+                os.getenv("REDDIT_CLIENT_ID") and os.getenv("REDDIT_CLIENT_SECRET")
+            ),
+            "unavailable_reason": (
+                "Reddit requires OAuth. Create a free 'script' app at "
+                "reddit.com/prefs/apps and set REDDIT_CLIENT_ID / "
+                "REDDIT_CLIENT_SECRET in .env"
+            ),
             "name": "Reddit",
             "type": "api",
             "category": "Community Search",
             "tier": "free",
-            "configured": True,
-            "requires_api_key": False,
+            "requires_api_key": True,
             "features": ["community_search", "discussion_leads", "niche_targeting", "hiring_posts"]
         },
         "devto": {
@@ -2275,11 +2372,113 @@ def get_available_platforms() -> Dict[str, Dict[str, Any]]:
     return platforms
 
 
+
+
+
+def collapse_job_postings(leads: List[Dict[str, Any]], source: str) -> List[Dict[str, Any]]:
+    """One lead per company, not one per job advert.
+
+    Job boards return postings. Mapping each posting straight to a lead gives
+    you the same company three times with a fabricated contact called
+    "Hiring Manager at <company>" — which is not a person, and not three
+    prospects. For B2B prospecting the company is the entity, and several open
+    roles at once is a stronger buying signal than one, so the roles are kept
+    together on a single record.
+    """
+    by_company: Dict[str, Dict[str, Any]] = {}
+
+    for lead in leads:
+        extra = lead.get("extra_data") or {}
+        company = (extra.get("company") or "").strip()
+        if not company or company.lower() in ("unknown company", "unknown"):
+            # No company to group on — keep it as-is rather than merging
+            # unrelated postings together.
+            by_company[f"__ungrouped__{lead.get('source_id')}"] = lead
+            continue
+
+        key = company.lower()
+        role = extra.get("job_title") or extra.get("title") or ""
+        # Feed titles are usually "Company: Role" — keep just the role.
+        if role.lower().startswith(company.lower() + ":"):
+            role = role[len(company) + 1:].strip()
+
+        if key not in by_company:
+            merged = dict(lead)
+            merged["name"] = company
+            merged_extra = dict(extra)
+            merged_extra["open_roles"] = [role] if role else []
+            merged_extra["role_count"] = 1 if role else 0
+            merged_extra.pop("job_title", None)
+            merged["extra_data"] = merged_extra
+            by_company[key] = merged
+        else:
+            existing = by_company[key]["extra_data"]
+            if role and role not in existing["open_roles"]:
+                existing["open_roles"].append(role)
+                existing["role_count"] = len(existing["open_roles"])
+
+    return list(by_company.values())
+
+
+def _split_query_location(query: str) -> tuple:
+    """Split "plumbers in Austin, TX" into ("plumbers", "Austin, TX").
+
+    Returns the whole query and an empty location when no place is stated.
+    """
+    import re as _re
+
+    match = _re.search(r"\s+in\s+(.+)$", query, flags=_re.IGNORECASE)
+    if match:
+        return query[: match.start()].strip(), match.group(1).strip()
+    return query.strip(), ""
+
+
+def _record_platform_error(
+    errors: Dict[str, Dict[str, str]], platform: str, exc: Exception
+) -> None:
+    """Classify a platform failure so the caller can act on it.
+
+    These used to collapse into `results[platform] = []`, which is
+    indistinguishable from "this platform found nothing". A search would report
+    success while three of its sources were actually blocked, and the only
+    trace was a line in the server console.
+    """
+    status = getattr(getattr(exc, "response", None), "status_code", None)
+    text = str(exc)
+
+    # A configuration failure the operator can actually fix — keep the full
+    # message (it carries the console URL and the exact remedy) rather than the
+    # generic 403 line. Covers both Custom Search 403 sub-cases: API disabled
+    # ("is not enabled") and key restriction ("Custom Search is blocked").
+    if "is not enabled" in text or "PERMISSION_DENIED" in text or "Custom Search" in text:
+        kind, message = "not_configured", text
+    elif status in (401, 403) or "403" in text:
+        kind, message = "blocked", (
+            f"{platform} refused the request (HTTP {status or 403}). The site "
+            "blocks automated access from this address."
+        )
+    elif status == 404 or "404" in text:
+        kind, message = "not_found", (
+            f"{platform} returned 404 — the search URL or page layout has changed."
+        )
+    elif status == 429:
+        kind, message = "rate_limited", f"{platform} is rate limiting. Try again later."
+    elif isinstance(exc, requests.Timeout):
+        kind, message = "timeout", f"{platform} did not respond in time."
+    elif isinstance(exc, requests.ConnectionError):
+        kind, message = "unreachable", f"Could not reach {platform}."
+    else:
+        kind, message = "error", f"{platform}: {exc.__class__.__name__}: {text[:180]}"
+
+    errors[platform] = {"kind": kind, "message": message}
+
+
 def search_all_platforms(
     query: str = "automation engineer",
     platforms: List[str] = None,
     max_results_per_platform: int = 50,
-    parallel: bool = True
+    parallel: bool = True,
+    errors: Optional[Dict[str, Dict[str, str]]] = None
 ) -> Dict[str, List[Dict[str, Any]]]:
     """
     Search multiple platforms at once and aggregate results.
@@ -2295,9 +2494,11 @@ def search_all_platforms(
         Dict mapping platform name to list of leads
     """
     available = get_available_platforms()
+    if errors is None:
+        errors = {}
     if platforms is None:
         platforms = [p for p, info in available.items() if info["configured"]]
-    
+
     if not platforms:
         return {}
     
@@ -2352,20 +2553,33 @@ def search_all_platforms(
                 leads = fetch_upwork_leads()[:max_results_per_platform]
             
             elif platform == "freelancer":
-                leads = fetch_freelancer_leads(query)[:max_results_per_platform]
+                leads = collapse_job_postings(
+                    fetch_freelancer_leads(query)[:max_results_per_platform], platform
+                )
             
             elif platform == "remoteok":
-                leads = fetch_remoteok_leads("dev")[:max_results_per_platform]
+                leads = collapse_job_postings(
+                    fetch_remoteok_leads("dev")[:max_results_per_platform], platform
+                )
             
             elif platform == "weworkremotely":
-                leads = fetch_weworkremotely_leads("programming")[:max_results_per_platform]
+                leads = collapse_job_postings(
+                    fetch_weworkremotely_leads("programming"), platform
+                )[:max_results_per_platform]
             
             elif platform == "google_search":
                 leads = fetch_google_search_leads(query=query, num_results=min(max_results_per_platform, 10))
             
             elif platform == "yellow_pages":
-                # For Yellow Pages, use query as search term, default location
-                leads = fetch_yellow_pages_leads(term=query, location="United States", limit=min(max_results_per_platform, 30))
+                # Yellow Pages is a US directory and needs a real place, not a
+                # country. Pull a location out of the query when one is stated
+                # ("plumbers in Austin, TX"); otherwise leave it empty rather
+                # than pinning every search to "United States", which returned
+                # nothing useful for a query like "SaaS companies in UK".
+                term, place = _split_query_location(query)
+                leads = fetch_yellow_pages_leads(
+                    term=term, location=place, limit=min(max_results_per_platform, 30)
+                )
             
             elif platform == "github":
                 # GitHub developer search
@@ -2401,8 +2615,9 @@ def search_all_platforms(
         
         except Exception as e:
             print(f"Error searching {platform}: {e}")
+            _record_platform_error(errors, platform, e)
             return (platform, [])
-    
+
     results = {}
     
     if parallel and len(platforms) > 1:
@@ -2418,6 +2633,7 @@ def search_all_platforms(
                 except Exception as e:
                     platform = futures[future]
                     print(f"Error in parallel search for {platform}: {e}")
+                    _record_platform_error(errors, platform, e)
                     results[platform] = []
     else:
         # Sequential execution (fallback)

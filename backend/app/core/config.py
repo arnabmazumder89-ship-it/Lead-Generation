@@ -3,7 +3,6 @@ from urllib.parse import quote_plus
 
 from pydantic_settings import BaseSettings
 
-
 class Settings(BaseSettings):
     """Application settings loaded from environment variables."""
 
@@ -23,10 +22,18 @@ class Settings(BaseSettings):
     N8N_WEBHOOK_URL: str
     
     # AI Provider Selection
-    AI_PROVIDER: str = "openai"  # Options: "openai", "gemini", or "azure_openai"
-    
+    AI_PROVIDER: str = "openai"  # openai | gemini | azure_openai | ollama
+
     # Gemini AI
     GEMINI_API_KEY: str = ""
+
+    # Ollama (local / OpenAI-compatible). No API key needed; the model must be
+    # pulled and Ollama running. Set OLLAMA_MODEL to whatever `ollama list`
+    # shows (e.g. "llama3.1", "nemotron-mini", "minimax-m2.5:cloud").
+    OLLAMA_BASE_URL: str = "http://localhost:11434/v1"
+    OLLAMA_MODEL: str = "llama3.1"
+    # Reasoning models can be slow on the first token; keep the ceiling high.
+    OLLAMA_TIMEOUT: int = 180
     
     # Azure OpenAI
     AZURE_OPENAI_API_KEY: str = ""
@@ -94,6 +101,12 @@ class Settings(BaseSettings):
     # Google Custom Search API (for web lead search)
     GOOGLE_API_KEY: Optional[str] = None
     GOOGLE_SEARCH_ENGINE_ID: Optional[str] = None
+    # Optional dedicated key for Custom Search, so it can be restricted to the
+    # Custom Search API while GOOGLE_API_KEY stays a Maps-only (Places +
+    # Geocoding) key. Custom Search is not a Maps Platform product, so it can't
+    # live on a Maps-restricted key. When unset, Custom Search falls back to
+    # GOOGLE_API_KEY — existing single-key setups keep working unchanged.
+    GOOGLE_SEARCH_API_KEY: Optional[str] = None
     
     # RapidAPI (for Yelp Fusion and other services)
     RAPIDAPI_KEY: Optional[str] = None

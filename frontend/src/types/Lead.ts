@@ -7,6 +7,22 @@ export type LeadStatus =
   | "CONVERTED"
   | "LOST";
 
+export interface ScoreReason {
+  axis: "reachability" | "fit" | "intent";
+  label: string;
+  points: number;
+  good: boolean;
+}
+
+export interface ScoreBreakdown {
+  overall: number;
+  reachability: number;
+  fit: number;
+  intent: number;
+  summary: string;
+  reasons: ScoreReason[];
+}
+
 export interface Lead {
   id: number;
   name: string;
@@ -16,6 +32,7 @@ export interface Lead {
   company_size?: number;
   status: LeadStatus;
   lead_score: number;
+  score_breakdown?: ScoreBreakdown | null;
   assigned_to: number | null;
   notes?: string;
   created_at: string;

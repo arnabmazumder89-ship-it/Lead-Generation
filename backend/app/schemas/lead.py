@@ -15,6 +15,19 @@ class LeadBase(BaseModel):
     import_batch_id: Optional[str] = None
     extra_data: Optional[Dict[str, Any]] = None
     
+    @field_validator('source_id', mode='before')
+    @classmethod
+    def coerce_source_id(cls, v):
+        """Accept a numeric external id.
+
+        Several platforms hand back integer ids — dev.to returns
+        `user_id: 802311` — and pydantic v2 will not silently coerce int to
+        str, so every one of those leads was rejected and dropped on import.
+        """
+        if v is None or isinstance(v, str):
+            return v
+        return str(v)
+
     @field_validator('source')
     @classmethod
     def validate_source(cls, v: str) -> str:
@@ -67,9 +80,10 @@ class LeadResponse(LeadBase):
     id: int
     status: LeadStatus
     lead_score: int
+    score_breakdown: Optional[Dict[str, Any]] = None  # fit/intent/reachability + reasons
     assigned_to: Optional[int] = None
     created_at: datetime
-    
+
     class Config:
         from_attributes = True
 

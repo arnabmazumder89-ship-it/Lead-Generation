@@ -19,6 +19,7 @@ from ..schemas.ai import (
 from ..schemas.lead import LeadCreate, BulkLeadCreate
 from ..services.unified_ai_service import UnifiedAIService
 from ..services.lead_service import LeadService
+from ..services.lead_scoring import score_lead
 from ..services.web_search_service import web_search_service
 from ..core.dependencies import get_current_user, get_current_tenant
 from ..models.user import User
@@ -573,28 +574,28 @@ async def find_web_leads(
     all_leads_to_import = []
     platform_results = {}
     
-    # Build search query from product description (simple keyword extraction, no AI)
-    keywords = []
-    description_lower = request.product_description.lower()
-    
-    # Extract keywords from product description
-    if "automation" in description_lower:
-        keywords.append("automation")
-    if "crm" in description_lower or "customer relationship" in description_lower:
-        keywords.append("crm")
-    if "sales" in description_lower:
-        keywords.append("sales")
-    if "marketing" in description_lower:
-        keywords.append("marketing")
-    if "software" in description_lower:
-        keywords.append("software")
-    if "saas" in description_lower:
-        keywords.append("saas")
-    
-    # Use target criteria if provided
-    search_query = request.target_criteria if request.target_criteria else ' '.join(keywords[:3]) if keywords else request.product_description[:50]
-    
-    print(f"Search query (keyword-based, NO AI): {search_query}")
+    # The description IS the query. This feature's premise (Lead_Goal.md,
+    # pillar 2) is a plain-English ideal-customer description turned into a live
+    # list, so the text has to reach the sources intact. The old tech-keyword
+    # extraction (automation/crm/saas) silently dropped every local-business
+    # term — "electricians in Portland" became an empty keyword set and fell
+    # back to the first 50 characters — which is exactly the segment we target.
+    #
+    # Google Places reads the whole phrase and splits "<trade> in <place>"
+    # itself, so "HVAC contractors in Denver" routes correctly downstream.
+    search_query = request.product_description.strip()
+    criteria = (request.target_criteria or "").strip()
+    # Only fold the optional criteria into the query when the description does
+    # not already state a location. Google Places geocodes by splitting the
+    # query on the first " in " (see _split_query_location); appending
+    # "independent shops, 1-50 staff" after "HVAC contractors in Denver" would
+    # leak that text into the location and wreck the geocode. When no location
+    # is stated in the description, the criteria can still supply the place or
+    # add useful keywords.
+    if criteria and " in " not in search_query.lower():
+        search_query = f"{search_query} {criteria}"
+
+    print(f"Search query (verbatim ICP, NO AI): {search_query}")
     
     # Step 2a: Web search for real companies (NO AI)
     
@@ -645,20 +646,29 @@ async def find_web_leads(
     else:
         print("Web search not configured (need GOOGLE_API_KEY and GOOGLE_SEARCH_ENGINE_ID)")
     
-    # Step 3: Search job/freelance platforms + LinkedIn + Apollo (NO AI)
-    # Get available configured platforms
+    # Step 3: Search live sources (NO AI), biased to where local businesses
+    # actually live. The dev-community platforms (github, reddit, hackernews,
+    # devto, dribbble, producthunt) were dropped from this flow: searching them
+    # for "electricians in Portland" returns developers, not electricians —
+    # exactly the off-segment noise the plan warns against. Google Places is the
+    # right live-crawl source for the local/SMB niche and leads the order.
     available_platforms = get_available_platforms()
-    # Include ALL available platforms, prioritizing free ones
-    free_platforms = ["yellow_pages", "github", "reddit", "hackernews", "producthunt", 
-                      "devto", "dribbble", "remoteok", "weworkremotely", "freelancer"]
-    paid_platforms = ["upwork", "apollo", "linkedin", "google_maps", "google_search"]
-    
+    local_business_sources = ["google_maps", "google_search"]
+    # Broader B2B / prospecting sources, included only when the operator has
+    # supplied real API keys. These are limited to the key-gated integrations
+    # on purpose: the RSS job boards (upwork/freelancer/remoteok/weworkremotely)
+    # report configured=True unconditionally and ignore the query — remoteok
+    # even hardcodes "dev" — so including them here would re-inject remote-dev
+    # noise into every local-business search, which is exactly what pillar 2
+    # exists to prevent.
+    supplementary_sources = ["apollo", "linkedin"]
+
     platforms_to_search = [
-        p for p, info in available_platforms.items() 
-        if info["configured"] and (p in free_platforms or p in paid_platforms)
+        p for p in (local_business_sources + supplementary_sources)
+        if available_platforms.get(p, {}).get("configured")
     ]
-    
-    print(f"Available platforms to search: {platforms_to_search}")
+
+    print(f"Live sources to search (local-first): {platforms_to_search}")
     
     # Search platforms without AI - use simple keyword-based search
     real_platform_leads = {}
@@ -750,12 +760,11 @@ async def find_web_leads(
         import_result = LeadService.bulk_import_leads(db, bulk_data, tenant_id or 1)
         saved_count = import_result.imported
         
-        # Trigger webhooks for high-scoring leads
+        # Trigger webhooks for high-scoring leads. Uses the same transparent
+        # rubric bulk_import_leads persisted, so the webhook threshold and the
+        # stored lead_score can never disagree.
         for lead_data in all_leads_to_import:
-            score = LeadService.calculate_lead_score(
-                lead_data.source,
-                lead_data.company_size
-            )
+            score = score_lead(LeadService.score_payload(lead_data)).overall
             if score >= 60:
                 background_tasks.add_task(
                     N8nWebhook.high_intent_lead,

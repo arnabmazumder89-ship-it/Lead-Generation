@@ -3,6 +3,9 @@ from ..core.config import settings
 from .gemini_service import GeminiService
 from .azure_openai_service import AzureOpenAIService
 from .openai_service import OpenAIService
+from .ollama_service import OllamaService
+
+VALID_PROVIDERS = ("openai", "gemini", "azure_openai", "ollama")
 
 
 class UnifiedAIService:
@@ -26,12 +29,14 @@ class UnifiedAIService:
         self.openai_service = OpenAIService()
         self.gemini_service = GeminiService()
         self.azure_openai_service = AzureOpenAIService()
-        
+        self.ollama_service = OllamaService()
+
         # Store availability status
         self.available_providers = {
             "openai": self.openai_service.enabled,
             "gemini": self.gemini_service.enabled,
-            "azure_openai": self.azure_openai_service.enabled
+            "azure_openai": self.azure_openai_service.enabled,
+            "ollama": self.ollama_service.enabled,
         }
         
         # Select active service with intelligent fallback
@@ -44,7 +49,11 @@ class UnifiedAIService:
     def _select_provider(self):
         """Select the best available AI provider with smart fallback."""
         # Try preferred provider first
-        if self.preferred_provider == "openai" and self.openai_service.enabled:
+        if self.preferred_provider == "ollama" and self.ollama_service.enabled:
+            self.active_service = self.ollama_service
+            self.active_provider_name = "ollama"
+            self.enabled = True
+        elif self.preferred_provider == "openai" and self.openai_service.enabled:
             self.active_service = self.openai_service
             self.active_provider_name = "openai"
             self.enabled = True
@@ -72,11 +81,16 @@ class UnifiedAIService:
             self.active_provider_name = "gemini"
             self.enabled = True
             print(f"⚠️ Preferred provider '{self.preferred_provider}' not available, using Gemini")
+        elif self.ollama_service.enabled:
+            self.active_service = self.ollama_service
+            self.active_provider_name = "ollama"
+            self.enabled = True
+            print(f"⚠️ Preferred provider '{self.preferred_provider}' not available, using Ollama")
         else:
             self.active_service = None
             self.active_provider_name = None
             self.enabled = False
-            print("❌ No AI providers available. Configure OPENAI_API_KEY, GEMINI_API_KEY, or AZURE_OPENAI_API_KEY")
+            print("❌ No AI providers available. Set AI_PROVIDER=ollama with Ollama running, or configure OPENAI_API_KEY / GEMINI_API_KEY / AZURE_OPENAI_API_KEY")
     
     def switch_provider(self, provider: str) -> bool:
         """
@@ -89,9 +103,9 @@ class UnifiedAIService:
             True if switch was successful, False otherwise
         """
         provider = provider.lower()
-        
-        if provider not in ["openai", "gemini", "azure_openai"]:
-            print(f"❌ Invalid provider: {provider}. Use 'openai', 'gemini', or 'azure_openai'")
+
+        if provider not in VALID_PROVIDERS:
+            print(f"❌ Invalid provider: {provider}. Use one of {', '.join(VALID_PROVIDERS)}")
             return False
         
         if not self.available_providers.get(provider):
@@ -131,6 +145,12 @@ class UnifiedAIService:
                 "azure_openai": {
                     "available": self.azure_openai_service.enabled,
                     "configured": bool(settings.AZURE_OPENAI_API_KEY and settings.AZURE_OPENAI_ENDPOINT)
+                },
+                "ollama": {
+                    "available": self.ollama_service.enabled,
+                    "configured": True,  # no key; availability is the real signal
+                    "model": settings.OLLAMA_MODEL,
+                    "base_url": settings.OLLAMA_BASE_URL,
                 }
             }
         }
@@ -214,6 +234,8 @@ class UnifiedAIService:
             return "azure_openai"
         elif self.active_service == self.gemini_service:
             return "gemini"
+        elif self.active_service == self.ollama_service:
+            return "ollama"
         return "unknown"
     
     def analyze_pain_point(self, pain_point_text: str) -> Optional[Dict]:

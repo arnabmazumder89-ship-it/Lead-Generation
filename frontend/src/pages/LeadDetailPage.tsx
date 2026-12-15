@@ -5,6 +5,8 @@ import { getErrorMessage } from "../services/errors";
 import { Button } from "../components/Button";
 import { Icon } from "../components/Icon";
 import { TierMeter, scoreToTier, TIER_INFO } from "../components/TierMeter";
+import { ScoreBreakdownPanel } from "../components/ScoreBreakdownPanel";
+import { FreshnessBadge } from "../components/FreshnessBadge";
 import { ActivityTimeline } from "../components/ActivityTimeline";
 import { AIInsightsPanel } from "../components/AIInsightsPanel";
 import { useLead, useUpdateLead, useDeleteLead } from "../hooks/useLeadsQuery";
@@ -142,7 +144,10 @@ export const LeadDetailPage: React.FC = () => {
           <h1 className="mt-2 truncate font-display text-3xl font-semibold tracking-tight text-ink">
             {lead.name}
           </h1>
-          <p className="mt-1 font-mono text-sm text-haze">{lead.email}</p>
+          <div className="mt-2 flex flex-wrap items-center gap-3">
+            <p className="font-mono text-sm text-haze">{lead.email}</p>
+            <FreshnessBadge createdAt={lead.created_at} source={lead.source} />
+          </div>
         </div>
         <Button variant="danger" onClick={handleDelete}>
           Delete lead
@@ -180,6 +185,11 @@ export const LeadDetailPage: React.FC = () => {
               />
             </div>
           </section>
+
+          {/* Why this score — the transparent breakdown behind the number. */}
+          {lead.score_breakdown && (
+            <ScoreBreakdownPanel breakdown={lead.score_breakdown} />
+          )}
 
           {/* Record */}
           <section className="animate-rise-in rounded-xl border border-line bg-card p-6 shadow-soft">

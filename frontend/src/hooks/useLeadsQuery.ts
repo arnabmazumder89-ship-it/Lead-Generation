@@ -29,6 +29,25 @@ export const useLead = (id: number) => {
   });
 };
 
+/**
+ * Force the leads list to refetch.
+ *
+ * For the paths that bring leads in without going through a mutation here —
+ * the CSV import panel, the web lead finder, the platform searches. They post
+ * straight to the API, so nothing invalidated this cache; with a 5-minute
+ * staleTime and refetchOnWindowFocus off, the Leads page kept serving its
+ * cached (often empty) list long after an import had actually succeeded, which
+ * reads as "the import did nothing".
+ */
+export const useRefreshLeads = () => {
+  const queryClient = useQueryClient();
+  return () => {
+    queryClient.invalidateQueries({ queryKey: leadKeys.all });
+    // The dashboard and analytics are derived from the same rows.
+    queryClient.invalidateQueries({ queryKey: ["analytics"] });
+  };
+};
+
 // Create lead mutation
 export const useCreateLead = () => {
   const queryClient = useQueryClient();

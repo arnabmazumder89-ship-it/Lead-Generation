@@ -5,59 +5,94 @@ import uuid
 from ..models.lead import Lead, LeadStatus
 from ..models.activity import Activity, ActivityType
 from ..schemas.lead import LeadCreate, LeadUpdate, BulkLeadCreate, LeadImportResult
+from .lead_scoring import score_lead
 
 
 class LeadService:
     """Service for lead operations."""
     
+    # Intent signal from where the lead came from (max 50).
+    SOURCE_SCORES = {
+        # Third-party databases and AI discovery: researched, high intent.
+        "apollo": 50,
+        "linkedin": 50,
+        "upwork": 50,
+        "ai_search": 50,
+        # Asked for an audit — a stated problem.
+        "automation_audit": 40,
+        "crm_audit": 40,
+        "sales_followups_landing": 40,
+        "crm_cleanup_landing": 40,
+        # Warm introduction.
+        "referral": 35,
+        # Inbound, unqualified.
+        "social_media": 25,
+        "email_campaign": 25,
+        "website": 20,
+        "demo_booking": 40,
+        # Scraped leads are researched but unqualified — better than an
+        # unknown source, well below a warm referral.
+        "web_scraper": 20,
+    }
+
+    # Deal size proxy (max 50).
+    SIZE_SCORES = [
+        (500, 50),
+        (200, 40),
+        (50, 30),
+        (10, 20),
+        (5, 10),
+    ]
+
     @staticmethod
     def calculate_lead_score(source: str, company_size: Optional[int] = None) -> int:
         """
-        Calculate lead score based on source and company size.
-        
-        Lead scoring rules:
-        - High-value sources (apollo, linkedin, upwork, ai_search): +40 points
-        - automation_audit or crm_audit source: +30 points
-        - Company size > 10: +20 points
-        - Company size > 50: +30 points
+        DEPRECATED — superseded by lead_scoring.score_lead().
+
+        This two-factor (source + size) score is no longer used to create or
+        rank leads: create_lead(), the bulk import path, and the find-web-leads
+        webhook all go through the transparent fit/intent/reachability rubric in
+        lead_scoring.py, and the b7c3f1a2d4e5 migration rescored every existing
+        row with it. Kept only so nothing that still imports this name breaks;
+        do not call it for new work — it will disagree with the stored score.
+
+        Score a lead 0-100 from where it came from and how big the company is.
+
+        The two halves are worth 50 each, so the scale actually reaches 100.
+        That matters: the UI renders the score out of 100 and tiers it
+        A (>=80) / B (>=60) / C below. The previous weights capped at 70, which
+        made tier A unreachable for every lead the system could ever create.
         """
-        score = 0
-        
-        # Source-based scoring
-        source_lower = source.lower()
-        if source_lower in ["apollo", "linkedin", "upwork", "ai_search"]:
-            score += 40  # Third-party lead databases and AI-discovered leads are high intent
-        elif source in ["sales_followups_landing", "automation_audit"]:
-            score += 30
-        elif source in ["crm_cleanup_landing", "crm_audit"]:
-            score += 30
-        elif source in ["social_media", "email_campaign"]:
-            score += 15
-        elif source == "referral":
-            score += 25
-        elif source == "website":
-            score += 10
-        
-        # Company size scoring
+        source_score = LeadService.SOURCE_SCORES.get(source.lower(), 10)
+
+        size_score = 0
         if company_size:
-            if company_size > 50:
-                score += 30
-            elif company_size > 10:
-                score += 20
-            elif company_size > 5:
-                score += 10
-        
-        return score
+            for threshold, points in LeadService.SIZE_SCORES:
+                if company_size > threshold:
+                    size_score = points
+                    break
+
+        return min(100, source_score + size_score)
     
     @staticmethod
+    def score_payload(lead_data: LeadCreate) -> Dict[str, Any]:
+        """Flatten a LeadCreate into the dict the rubric scorer reads."""
+        return {
+            "name": lead_data.name,
+            "email": lead_data.email,
+            "phone": lead_data.phone,
+            "source": lead_data.source,
+            "company_size": lead_data.company_size,
+            "extra_data": lead_data.extra_data or {},
+        }
+
+    @staticmethod
     def create_lead(db: Session, lead_data: LeadCreate, tenant_id: Optional[int] = None) -> Lead:
-        """Create a new lead with automatic lead scoring."""
-        # Calculate lead score
-        lead_score = LeadService.calculate_lead_score(
-            lead_data.source,
-            lead_data.company_size
-        )
-        
+        """Create a new lead with automatic, explainable lead scoring."""
+        # Transparent rubric: overall score plus the attributed breakdown that
+        # backs it, so the UI can show *why* a lead scored the way it did.
+        breakdown = score_lead(LeadService.score_payload(lead_data))
+
         lead = Lead(
             tenant_id=tenant_id,
             name=lead_data.name,
@@ -66,7 +101,8 @@ class LeadService:
             source=lead_data.source,
             company_size=lead_data.company_size,
             status=LeadStatus.NEW,
-            lead_score=lead_score,
+            lead_score=breakdown.overall,
+            score_breakdown=breakdown.as_dict(),
             source_id=lead_data.source_id,
             import_batch_id=lead_data.import_batch_id,
             extra_data=lead_data.extra_data

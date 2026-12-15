@@ -42,6 +42,11 @@ class Lead(Base):
     company_size = Column(Integer, nullable=True)
     status = Column(SQLEnum(LeadStatus), default=LeadStatus.NEW, nullable=False)
     lead_score = Column(Integer, default=0, nullable=False)
+    # Attributed breakdown behind lead_score: overall, per-axis sub-scores
+    # (fit/intent/reachability), a plain-language summary, and the list of
+    # reasons. Nullable so pre-scoring rows read cleanly; the migration
+    # backfills existing leads. Shape produced by lead_scoring.ScoreBreakdown.
+    score_breakdown = Column(JSONType, nullable=True)
     assigned_to = Column(Integer, ForeignKey("users.id"), nullable=True)
     created_at = Column(DateTime(timezone=True), default=utcnow, nullable=False)
     

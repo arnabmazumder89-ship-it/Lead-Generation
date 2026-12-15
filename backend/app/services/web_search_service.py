@@ -14,7 +14,10 @@ class WebSearchService:
     """Service for searching the web and extracting lead information."""
     
     def __init__(self):
-        self.google_api_key = settings.GOOGLE_API_KEY
+        # Prefer a dedicated Custom Search key; fall back to the shared key.
+        # Lets GOOGLE_API_KEY stay Maps-restricted while Custom Search uses its
+        # own key (or the same one, when GOOGLE_SEARCH_API_KEY is unset).
+        self.google_api_key = settings.GOOGLE_SEARCH_API_KEY or settings.GOOGLE_API_KEY
         self.google_cx = settings.GOOGLE_SEARCH_ENGINE_ID
         # Check if both values exist and are not empty strings
         self.enabled = bool(self.google_api_key and self.google_api_key.strip() and 

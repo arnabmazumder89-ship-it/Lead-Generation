@@ -1,7 +1,9 @@
 import React, { useState } from "react";
+import { useNavigate } from "react-router-dom";
 import { Button } from "./Button";
 import { Icon } from "./Icon";
 import { aiService } from "../services/aiService";
+import { useRefreshLeads } from "../hooks/useLeadsQuery";
 
 interface WebLeadFinderProps {
   onClose: () => void;
@@ -88,6 +90,8 @@ export const WebLeadFinder: React.FC<WebLeadFinderProps> = ({ onClose }) => {
   const [adminEmail, setAdminEmail] = useState("");
   const [isSendingEmails, setIsSendingEmails] = useState(false);
   const [campaignStarted, setCampaignStarted] = useState<string | null>(null);
+  const refreshLeads = useRefreshLeads();
+  const navigate = useNavigate();
 
   const resetEmailForm = () => {
     setEmailSubject("");
@@ -100,7 +104,7 @@ export const WebLeadFinder: React.FC<WebLeadFinderProps> = ({ onClose }) => {
 
   const handleSearch = async () => {
     if (!productDescription.trim()) {
-      setError("Describe what you're selling so the search has something to go on.");
+      setError("Describe your ideal customer so the search knows who to look for.");
       return;
     }
 
@@ -117,6 +121,9 @@ export const WebLeadFinder: React.FC<WebLeadFinderProps> = ({ onClose }) => {
 
       if (response.success && response.data) {
         setResults((response.data as WebLeadFinderResult) || emptyResults);
+        // The search imports leads server-side; without this the Leads table
+        // keeps showing its cached copy and looks like nothing was found.
+        refreshLeads();
       } else {
         // Leave results null on failure. Setting an empty results object made
         // the truthy `results` branch render "0 companies worth contacting"
@@ -214,29 +221,32 @@ export const WebLeadFinder: React.FC<WebLeadFinderProps> = ({ onClose }) => {
           <div className="space-y-4">
             <div>
               <label className="field-label" htmlFor="wlf-product">
-                What you're selling
+                Describe your ideal customer
               </label>
               <textarea
                 id="wlf-product"
                 value={productDescription}
                 onChange={(event) => setProductDescription(event.target.value)}
-                placeholder="Marketing automation that helps B2B teams run campaigns without a dedicated ops person."
+                placeholder="HVAC contractors in the Denver metro — small local firms with a website and a phone number."
                 className="field-input resize-none"
                 rows={3}
                 disabled={isSearching}
               />
+              <p className="mt-1.5 text-[11px] text-haze">
+                Plain English. Include the trade and the place — e.g. “electricians in Portland, OR”. We search live and score every result.
+              </p>
             </div>
 
             <div>
               <label className="field-label" htmlFor="wlf-criteria">
-                Who to look for — optional
+                Location or extra detail — optional
               </label>
               <input
                 id="wlf-criteria"
                 type="text"
                 value={targetCriteria}
                 onChange={(event) => setTargetCriteria(event.target.value)}
-                placeholder="SaaS companies in North America, 50–500 employees"
+                placeholder="Austin, TX · independent shops, 1–50 staff"
                 className="field-input"
                 disabled={isSearching}
               />
@@ -361,6 +371,20 @@ export const WebLeadFinder: React.FC<WebLeadFinderProps> = ({ onClose }) => {
                           )}
                         </div>
                       ) : null}
+
+                      {(activeResults.import_info.saved_to_database || 0) > 0 && (
+                        <div className="mt-4">
+                          <Button
+                            onClick={() => {
+                              onClose();
+                              navigate("/leads");
+                            }}
+                          >
+                            <Icon name="leads" size={15} />
+                            View the list — scored &amp; ready
+                          </Button>
+                        </div>
+                      )}
                     </div>
                   </div>
                 </div>

@@ -1,8 +1,12 @@
-import React, { useState, useEffect } from "react";
-import { PageState } from "../components/AppShell";
+import React from "react";
 import { StatReadout } from "../components/StatReadout";
-import { analyticsService } from "../services/analyticsService";
-import { AnalyticsOverview } from "../types/Analytics";
+import { Icon } from "../components/Icon";
+import {
+  useAnalyticsOverview,
+  useConversionBySource,
+  useLeadScoreDistribution,
+  useTimeToConversion,
+} from "../hooks/useAnalyticsQuery";
 import {
   Area,
   AreaChart,
@@ -21,26 +25,9 @@ import {
 const VIZ_GREEN = "#1F9D6B";
 const SIGNAL = "#EC5B29";
 const GRID = "#EAE5DC";
-const AXIS = "#8A9691";
+// Axis labels are text, so they track the haze token (4.80:1 on canvas).
+const AXIS = "#66726D";
 const monoTick = { fill: AXIS, fontSize: 11, fontFamily: "JetBrains Mono" };
-
-interface ConversionBySource {
-  source: string;
-  total_leads: number;
-  converted: number;
-  conversion_rate: number;
-}
-interface LeadScoreDistribution {
-  score_range: string;
-  count: number;
-  converted: number;
-  conversion_rate: number;
-}
-interface TimeToConversion {
-  average_days: number;
-  median_days: number;
-  total_conversions: number;
-}
 
 const STATUS_ORDER = [
   "NEW",
@@ -83,12 +70,33 @@ const ChartTooltip: React.FC<any> = ({ active, payload, label, unit }) => {
   );
 };
 
+/**
+ * A chart panel that owns its own loading, error and empty states.
+ *
+ * Each panel is fed by its own query, so one endpoint being down costs you
+ * that panel and nothing else.
+ */
 const ChartFrame: React.FC<{
   title: string;
   hint?: string;
   children: React.ReactNode;
   className?: string;
-}> = ({ title, hint, children, className = "" }) => (
+  isLoading?: boolean;
+  isError?: boolean;
+  isEmpty?: boolean;
+  emptyMessage?: string;
+  onRetry?: () => void;
+}> = ({
+  title,
+  hint,
+  children,
+  className = "",
+  isLoading,
+  isError,
+  isEmpty,
+  emptyMessage = "No data for this period yet.",
+  onRetry,
+}) => (
   <section
     className={`animate-rise-in rounded-xl border border-line bg-card p-6 shadow-soft ${className}`}
   >
@@ -96,144 +104,172 @@ const ChartFrame: React.FC<{
       <h2 className="font-display text-lg font-semibold tracking-tight text-ink">
         {title}
       </h2>
-      {hint && (
-        <p className="mt-0.5 font-mono text-[11px] uppercase tracking-wider text-haze">
-          {hint}
-        </p>
-      )}
+      {hint && <p className="eyebrow mt-0.5">{hint}</p>}
     </div>
-    {children}
+
+    {isLoading ? (
+      <div className="flex h-[280px] flex-col items-center justify-center gap-3 text-haze">
+        <span className="h-5 w-5 animate-spin rounded-full border-2 border-line border-t-signal" />
+        <span className="font-mono text-[11px] uppercase tracking-widest">
+          Loading
+        </span>
+      </div>
+    ) : isError ? (
+      <div className="flex h-[280px] flex-col items-center justify-center gap-3 text-center">
+        <Icon name="alert" size={22} className="text-signal-deep" />
+        <p className="text-sm text-ink-soft">This chart didn't load.</p>
+        {onRetry && (
+          <button
+            onClick={onRetry}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-line px-3 py-1.5 font-mono text-[11px] uppercase tracking-wider text-ink-soft transition hover:border-signal/40 hover:text-signal-deep"
+          >
+            <Icon name="refresh" size={13} />
+            Retry
+          </button>
+        )}
+      </div>
+    ) : isEmpty ? (
+      <div className="flex h-[280px] items-center justify-center">
+        <p className="text-sm text-haze">{emptyMessage}</p>
+      </div>
+    ) : (
+      children
+    )}
   </section>
 );
 
 export const AnalyticsPage: React.FC = () => {
-  const [analytics, setAnalytics] = useState<AnalyticsOverview | null>(null);
-  const [conversionBySource, setConversionBySource] = useState<
-    ConversionBySource[]
-  >([]);
-  const [scoreDistribution, setScoreDistribution] = useState<
-    LeadScoreDistribution[]
-  >([]);
-  const [timeToConversion, setTimeToConversion] =
-    useState<TimeToConversion | null>(null);
-  const [loading, setLoading] = useState(true);
+  const overview = useAnalyticsOverview();
+  const bySource = useConversionBySource();
+  const distribution = useLeadScoreDistribution();
+  const timing = useTimeToConversion();
 
-  useEffect(() => {
-    void loadAnalytics();
-  }, []);
-
-  const loadAnalytics = async () => {
-    try {
-      const [overview, bySource, distribution, timeData] = await Promise.all([
-        analyticsService.getOverview(),
-        analyticsService.getConversionBySource(),
-        analyticsService.getLeadScoreDistribution(),
-        analyticsService.getTimeToConversion(),
-      ]);
-      setAnalytics(overview);
-      setConversionBySource(bySource);
-      setScoreDistribution(distribution);
-      setTimeToConversion(timeData);
-    } catch (error) {
-      // Surfaced via UI state below.
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  if (loading) {
-    return (
-      <PageState>
-        <span className="h-6 w-6 animate-spin rounded-full border-2 border-line border-t-signal" />
-        <span className="font-mono text-xs uppercase tracking-widest">
-          Loading analytics…
-        </span>
-      </PageState>
-    );
-  }
-
-  if (!analytics) {
-    return (
-      <>
-        <div className="rounded-lg border border-signal/25 bg-signal/[0.06] px-4 py-3 text-signal-deep">
-          Couldn't load analytics. Refresh to try again.
-        </div>
-      </>
-    );
-  }
-
-  const totalLeads = Object.values(analytics.lead_counts).reduce(
-    (a, b) => a + b,
-    0
-  );
+  const analytics = overview.data;
+  // lead_counts is typed as required, but nothing validates the response at
+  // runtime, and reading it unguarded threw the whole page away.
+  const leadCounts = analytics?.lead_counts ?? {};
+  const totalLeads = Object.values(leadCounts).reduce((a, b) => a + b, 0);
   const statusData = STATUS_ORDER.filter(
-    (s) => analytics.lead_counts[s] !== undefined
-  ).map((s) => ({ status: prettyStatus(s), count: analytics.lead_counts[s] }));
+    (s) => leadCounts[s] !== undefined
+  ).map((s) => ({ status: prettyStatus(s), count: leadCounts[s] }));
+
+  const conversionBySource = bySource.data ?? [];
+  const scoreDistribution = distribution.data ?? [];
+  const timeToConversion = timing.data;
+
+  // An em dash reads as "not available" without implying a value of zero.
+  const readout = <T,>(ready: boolean, value: () => T) =>
+    ready ? value() : "—";
+
+  const anyLoading =
+    overview.isFetching ||
+    bySource.isFetching ||
+    distribution.isFetching ||
+    timing.isFetching;
+
+  const refreshAll = () => {
+    void overview.refetch();
+    void bySource.refetch();
+    void distribution.refetch();
+    void timing.refetch();
+  };
 
   return (
     <>
-      <header>
-        <p className="eyebrow">
-          Analytics
-        </p>
-        <h1 className="mt-2 font-display text-3xl font-semibold tracking-tight text-ink">
-          Performance
-        </h1>
-        <p className="mt-2 max-w-xl text-sm text-ink-soft">
-          Where leads convert, where they stall, and how quickly they close.
-        </p>
+      <header className="flex flex-wrap items-end justify-between gap-4">
+        <div>
+          <p className="eyebrow">Analytics</p>
+          <h1 className="mt-2 font-display text-3xl font-semibold tracking-tight text-ink">
+            Performance
+          </h1>
+          <p className="mt-2 max-w-xl text-sm text-ink-soft">
+            Where leads convert, where they stall, and how quickly they close.
+          </p>
+        </div>
+        <button
+          onClick={refreshAll}
+          disabled={anyLoading}
+          className="inline-flex items-center gap-2 rounded-lg border border-line px-4 py-2 font-mono text-[11px] uppercase tracking-wider text-ink-soft transition hover:border-signal/40 hover:text-signal-deep disabled:opacity-50"
+        >
+          <Icon
+            name="refresh"
+            size={14}
+            className={anyLoading ? "animate-spin" : ""}
+          />
+          {anyLoading ? "Refreshing" : "Refresh"}
+        </button>
       </header>
+
+      {/* A failure in one endpoint costs its own readouts, not the page. */}
+      {overview.isError && timing.isError && (
+        <div
+          role="alert"
+          className="mt-6 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-signal/25 bg-signal/[0.06] px-4 py-3 text-sm text-signal-deep"
+        >
+          <span className="flex items-center gap-2">
+            <Icon name="alert" size={15} className="shrink-0" />
+            Analytics didn't load. The API may be unreachable.
+          </span>
+          <button
+            onClick={refreshAll}
+            className="font-mono text-[11px] uppercase tracking-wider underline"
+          >
+            Try again
+          </button>
+        </div>
+      )}
 
       {/* KPIs */}
       <section className="mt-8 grid gap-5 sm:grid-cols-2 lg:grid-cols-4">
         <StatReadout
           label="Conversion rate"
-          value={`${analytics.conversion_rate}%`}
+          value={readout(!!analytics, () => `${analytics!.conversion_rate}%`)}
           icon="trend-up"
           accent="signal"
           delay={0}
         />
         <StatReadout
           label="Total leads"
-          value={totalLeads.toLocaleString()}
+          value={readout(!!analytics, () => totalLeads.toLocaleString())}
           icon="leads"
           hint="all sources"
           delay={60}
         />
-        {timeToConversion && (
-          <>
-            <StatReadout
-              label="Avg. time to convert"
-              value={
-                <>
-                  {timeToConversion.average_days}
-                  <span className="ml-1 font-sans text-base text-haze">
-                    days
-                  </span>
-                </>
-              }
-              icon="target"
-              delay={120}
-            />
-            <StatReadout
-              label="Total conversions"
-              value={timeToConversion.total_conversions}
-              icon="signal"
-              accent="moss"
-              hint="closed won"
-              delay={180}
-            />
-          </>
-        )}
+        <StatReadout
+          label="Avg. time to convert"
+          value={readout(!!timeToConversion, () => (
+            <>
+              {timeToConversion!.average_days}
+              <span className="ml-1 font-sans text-base text-haze">days</span>
+            </>
+          ))}
+          icon="target"
+          delay={120}
+        />
+        <StatReadout
+          label="Total conversions"
+          value={readout(
+            !!timeToConversion,
+            () => timeToConversion!.total_conversions
+          )}
+          icon="signal"
+          accent="moss"
+          hint="closed won"
+          delay={180}
+        />
       </section>
 
       {/* Conversion by source */}
-      {conversionBySource.length > 0 && (
-        <ChartFrame
-          title="Conversion rate by source"
-          hint="which channels actually close"
-          className="mt-6"
-        >
+      <ChartFrame
+        title="Conversion rate by source"
+        hint="which channels actually close"
+        className="mt-6"
+        isLoading={bySource.isLoading}
+        isError={bySource.isError}
+        isEmpty={conversionBySource.length === 0}
+        emptyMessage="No conversions recorded by source yet."
+        onRetry={() => void bySource.refetch()}
+      >
           <ResponsiveContainer width="100%" height={300}>
             <BarChart
               data={conversionBySource}
@@ -306,13 +342,18 @@ export const AnalyticsPage: React.FC = () => {
               </tbody>
             </table>
           </div>
-        </ChartFrame>
-      )}
+      </ChartFrame>
 
       {/* Score distribution — split into two single-axis charts */}
-      {scoreDistribution.length > 0 && (
-        <div className="mt-6 grid gap-6 lg:grid-cols-2">
-          <ChartFrame title="Leads by score range" hint="volume">
+      <div className="mt-6 grid gap-6 lg:grid-cols-2">
+          <ChartFrame
+            title="Leads by score range"
+            hint="volume"
+            isLoading={distribution.isLoading}
+            isError={distribution.isError}
+            isEmpty={scoreDistribution.length === 0}
+            onRetry={() => void distribution.refetch()}
+          >
             <ResponsiveContainer width="100%" height={280}>
               <BarChart
                 data={scoreDistribution}
@@ -346,7 +387,14 @@ export const AnalyticsPage: React.FC = () => {
             </ResponsiveContainer>
           </ChartFrame>
 
-          <ChartFrame title="Conversion by score range" hint="outcome">
+          <ChartFrame
+            title="Conversion by score range"
+            hint="outcome"
+            isLoading={distribution.isLoading}
+            isError={distribution.isError}
+            isEmpty={scoreDistribution.length === 0}
+            onRetry={() => void distribution.refetch()}
+          >
             <ResponsiveContainer width="100%" height={280}>
               <BarChart
                 data={scoreDistribution}
@@ -380,15 +428,21 @@ export const AnalyticsPage: React.FC = () => {
               </BarChart>
             </ResponsiveContainer>
           </ChartFrame>
-        </div>
-      )}
+      </div>
 
       {/* Time series + status */}
       <div className="mt-6 grid gap-6 lg:grid-cols-2">
-        <ChartFrame title="Leads over time" hint="new leads per day">
+        <ChartFrame
+          title="Leads over time"
+          hint="new leads per day"
+          isLoading={overview.isLoading}
+          isError={overview.isError}
+          isEmpty={!analytics?.time_series?.length}
+          onRetry={() => void overview.refetch()}
+        >
           <ResponsiveContainer width="100%" height={300}>
             <AreaChart
-              data={analytics.time_series}
+              data={analytics?.time_series ?? []}
               margin={{ top: 8, right: 8, bottom: 8, left: 0 }}
             >
               <defs>
@@ -429,7 +483,14 @@ export const AnalyticsPage: React.FC = () => {
           </ResponsiveContainer>
         </ChartFrame>
 
-        <ChartFrame title="Leads by status" hint="pipeline stage">
+        <ChartFrame
+          title="Leads by status"
+          hint="pipeline stage"
+          isLoading={overview.isLoading}
+          isError={overview.isError}
+          isEmpty={statusData.length === 0}
+          onRetry={() => void overview.refetch()}
+        >
           <ResponsiveContainer width="100%" height={300}>
             <BarChart
               data={statusData}

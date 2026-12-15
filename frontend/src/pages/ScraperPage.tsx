@@ -8,6 +8,7 @@ import { Button } from "../components/Button";
 import { Icon } from "../components/Icon";
 import { Scraper } from "../types/Scraper";
 import { ScraperBuilderModal } from "../components/ScraperBuilderModal";
+import { getErrorMessage } from "../services/errors";
 
 export const ScraperPage: React.FC = () => {
   const { data: scrapersData, isLoading } = useScrapers();
@@ -17,6 +18,10 @@ export const ScraperPage: React.FC = () => {
   const [showBuilder, setShowBuilder] = useState(false);
   const [editingScraper, setEditingScraper] = useState<Scraper | null>(null);
   const [runningScraperId, setRunningScraperId] = useState<number | null>(null);
+  const [runNotice, setRunNotice] = useState<{
+    tone: "success" | "warning" | "error";
+    text: string;
+  } | null>(null);
 
   const handleCreateNew = () => {
     setEditingScraper(null);
@@ -27,17 +32,38 @@ export const ScraperPage: React.FC = () => {
     setShowBuilder(true);
   };
   const handleDelete = async (id: number) => {
-    if (window.confirm("Are you sure you want to delete this scraper?")) {
+    if (!window.confirm("Delete this scraper? This can't be undone.")) return;
+    setRunNotice(null);
+    try {
       await deleteScraper.mutateAsync(id);
+    } catch (error) {
+      setRunNotice({
+        tone: "error",
+        text: getErrorMessage(error, "Couldn't delete that scraper."),
+      });
     }
   };
+
   const handleRun = async (id: number) => {
     setRunningScraperId(id);
+    setRunNotice(null);
     try {
-      await runScraper.mutateAsync({ scraperId: id });
-      alert("Scraper executed successfully!");
-    } catch (error: any) {
-      alert(error.response?.data?.detail || "Failed to run scraper");
+      const run = await runScraper.mutateAsync({ scraperId: id });
+      // A "partial" run — page 1 fine, page 2 rate-limited, or a pagination
+      // selector that stopped matching — used to report as a clean success
+      // because any 2xx did.
+      const partial = run?.status === "partial";
+      setRunNotice({
+        tone: partial ? "warning" : "success",
+        text: partial
+          ? `Finished with warnings: ${run.pages_scraped} page(s), ${run.leads_found} found, ${run.leads_imported} imported. ${run.error_message ?? ""}`
+          : `Done: ${run?.pages_scraped ?? 0} page(s), ${run?.leads_found ?? 0} found, ${run?.leads_imported ?? 0} imported.`,
+      });
+    } catch (error) {
+      setRunNotice({
+        tone: "error",
+        text: getErrorMessage(error, "The scraper run failed."),
+      });
     } finally {
       setRunningScraperId(null);
     }
@@ -75,6 +101,26 @@ export const ScraperPage: React.FC = () => {
           New scraper
         </Button>
       </header>
+
+      {runNotice && (
+        <div
+          role="alert"
+          className={`mt-6 flex items-start gap-2 rounded-lg border px-4 py-3 text-sm ${
+            runNotice.tone === "error"
+              ? "border-signal/30 bg-signal/5 text-signal-deep"
+              : runNotice.tone === "warning"
+              ? "border-line bg-brand-softer/50 text-ink-soft"
+              : "border-moss/30 bg-moss/5 text-moss"
+          }`}
+        >
+          <Icon
+            name={runNotice.tone === "success" ? "check" : "alert"}
+            size={15}
+            className="mt-0.5 shrink-0"
+          />
+          <span>{runNotice.text}</span>
+        </div>
+      )}
 
       {isLoading ? (
         <div className="mt-16 flex flex-col items-center gap-3 text-haze">

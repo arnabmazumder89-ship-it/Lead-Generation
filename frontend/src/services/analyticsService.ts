@@ -1,5 +1,10 @@
 import api from "./api";
-import { AnalyticsOverview } from "../types/Analytics";
+import {
+  AnalyticsOverview,
+  ConversionBySource,
+  LeadScoreDistribution,
+  TimeToConversion,
+} from "../types/Analytics";
 
 export const analyticsService = {
   /**
@@ -16,8 +21,10 @@ export const analyticsService = {
    * Get conversion rates by lead source
    * GET /analytics/conversion-by-source
    */
-  async getConversionBySource(): Promise<any[]> {
-    const response = await api.get("/analytics/conversion-by-source");
+  async getConversionBySource(): Promise<ConversionBySource[]> {
+    const response = await api.get<ConversionBySource[]>(
+      "/analytics/conversion-by-source"
+    );
     return response.data;
   },
 
@@ -25,8 +32,10 @@ export const analyticsService = {
    * Get lead score distribution
    * GET /analytics/lead-score-distribution
    */
-  async getLeadScoreDistribution(): Promise<any[]> {
-    const response = await api.get("/analytics/lead-score-distribution");
+  async getLeadScoreDistribution(): Promise<LeadScoreDistribution[]> {
+    const response = await api.get<LeadScoreDistribution[]>(
+      "/analytics/lead-score-distribution"
+    );
     return response.data;
   },
 
@@ -34,8 +43,10 @@ export const analyticsService = {
    * Get average time to conversion
    * GET /analytics/time-to-conversion
    */
-  async getTimeToConversion(): Promise<any> {
-    const response = await api.get("/analytics/time-to-conversion");
+  async getTimeToConversion(): Promise<TimeToConversion> {
+    const response = await api.get<TimeToConversion>(
+      "/analytics/time-to-conversion"
+    );
     return response.data;
   },
 };

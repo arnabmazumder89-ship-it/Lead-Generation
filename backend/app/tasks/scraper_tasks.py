@@ -7,8 +7,8 @@ from datetime import datetime
 from ..core.celery_app import celery_app
 from ..database.session import SessionLocal
 from ..models.scraper import Scraper, ScraperRun
-from ..models.lead import Lead
 from ..services.web_scraper_service import WebScraperService
+from ..services.scraper_runner import execute_scraper_run
 from ..core.cache import cache, CacheKeys
 from ..core.time_utils import utcnow
 
@@ -67,96 +67,39 @@ def run_scraper_task(self, scraper_id: int, tenant_id: int, user_id: int, max_pa
     db.refresh(run)
     
     try:
-        # Update task state
-        self.update_state(state='PROGRESS', meta={'status': 'scraping', 'run_id': run.id})
-        
-        # Run scraper
-        scraper_service = WebScraperService()
-        results = scraper_service.scrape_url(
-            url=scraper.target_url,
-            selectors=scraper.selectors,
-            pagination_enabled=scraper.pagination_enabled,
-            pagination_selector=scraper.pagination_selector,
-            max_pages=max_pages or scraper.max_pages
-        )
-        
-        # Update run with results
-        run.leads_found = len(results)
-        run.scraped_data = results
-        
-        # Auto-import leads if enabled
-        imported_count = 0
-        if scraper.auto_import and results:
-            self.update_state(state='PROGRESS', meta={'status': 'importing', 'run_id': run.id})
-            
-            for item in results:
-                # Check if lead already exists (by email)
-                existing = None
-                if 'email' in item and item['email']:
-                    existing = db.query(Lead).filter(
-                        Lead.tenant_id == tenant_id,
-                        Lead.email == item['email']
-                    ).first()
-                
-                if not existing:
-                    # Create new lead
-                    lead = Lead(
-                        tenant_id=tenant_id,
-                        name=item.get('name', 'Unknown'),
-                        email=item.get('email'),
-                        company=item.get('company'),
-                        phone=item.get('phone'),
-                        website=item.get('website'),
-                        position=item.get('position'),
-                        location=item.get('location'),
-                        industry=item.get('industry'),
-                        source=scraper.lead_source,
-                        status='NEW',
-                        notes=f"Imported from scraper: {scraper.name}"
-                    )
-                    db.add(lead)
-                    imported_count += 1
-            
-            db.commit()
-        
-        # Update run as successful
-        run.status = "completed"
-        run.completed_at = utcnow()
-        run.leads_imported = imported_count
-        run.error_message = None
-        
-        # Update scraper stats
-        scraper.last_run = utcnow()
-        scraper.total_runs += 1
-        scraper.total_leads_found += len(results)
-        scraper.total_leads_imported += imported_count
-        
-        db.commit()
-        
-        # Invalidate cache
+        self.update_state(state="PROGRESS", meta={"status": "scraping", "run_id": run.id})
+
+        # Same implementation the HTTP endpoint uses. The copy that lived here
+        # built Lead(company=..., website=..., position=..., notes=...) — none
+        # of which are columns — so it raised TypeError on the first record,
+        # and wrote results to run.scraped_data, which is not a column either.
+        outcome = execute_scraper_run(db, scraper, tenant_id, run, max_pages)
+
         cache.delete_pattern(CacheKeys.LEADS_LIST)
         cache.delete_pattern(CacheKeys.SCRAPER_LIST)
-        
+
         return {
-            "success": True,
+            "success": run.status != "failed",
             "run_id": run.id,
-            "leads_found": len(results),
-            "leads_imported": imported_count,
-            "status": "completed"
+            "status": run.status,
+            "pages_scraped": run.pages_scraped,
+            "leads_found": run.leads_found,
+            "leads_imported": run.leads_imported,
+            "errors": [e.as_dict() for e in outcome.errors],
+            "summary": outcome.summary(),
         }
-        
+
     except Exception as e:
-        # Update run as failed
         run.status = "failed"
         run.completed_at = utcnow()
         run.error_message = str(e)
         db.commit()
-        
+
         return {
             "success": False,
             "run_id": run.id,
             "error": str(e),
-            "status": "failed"
+            "status": "failed",
         }
 
 

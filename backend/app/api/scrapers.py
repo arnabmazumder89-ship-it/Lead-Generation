@@ -18,8 +18,7 @@ from ..schemas.scraper import (
     ScraperListResponse
 )
 from ..services.web_scraper_service import WebScraperService
-from ..services.lead_service import LeadService
-from ..schemas.lead import LeadCreate
+from ..services.scraper_runner import execute_scraper_run
 from ..core.time_utils import utcnow
 
 router = APIRouter(prefix="/scrapers", tags=["scrapers"])
@@ -150,7 +149,7 @@ async def delete_scraper(
 
 
 @router.post("/test", response_model=dict)
-async def test_scraper_selectors(
+def test_scraper_selectors(
     test_data: ScraperTestRequest,
     current_user: User = Depends(get_current_user)
 ):
@@ -161,7 +160,7 @@ async def test_scraper_selectors(
 
 
 @router.post("/run", response_model=ScraperRunResponse)
-async def run_scraper(
+def run_scraper(
     run_request: ScraperRunRequest,
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
@@ -192,84 +191,21 @@ async def run_scraper(
     db.refresh(run)
     
     try:
-        # Execute scraping
-        scraper_service = WebScraperService()
-        max_pages = run_request.max_pages or scraper.max_pages
-        
-        results = scraper_service.scrape_url(
-            url=scraper.target_url,
-            selectors=scraper.selectors,
-            pagination_enabled=scraper.pagination_enabled,
-            pagination_selector=scraper.pagination_selector,
-            max_pages=max_pages
+        outcome = execute_scraper_run(
+            db, scraper, tenant_id, run, run_request.max_pages
         )
-        
-        # Update run record
-        run.status = "completed"
-        run.completed_at = utcnow()
-        run.pages_scraped = max_pages
-        run.leads_found = len(results)
-        run.results = results
-        
-        # Auto-import leads if enabled
-        imported_count = 0
-        if scraper.auto_import and results:
-            import uuid
-            batch_id = str(uuid.uuid4())
-            
-            for result in results:
-                try:
-                    # Map scraped data to lead fields (matching LeadCreate schema)
-                    email = result.get('email')
-                    if not email or '@' not in email:
-                        # Generate placeholder email if none found
-                        email = f"contact@{scraper.name.lower().replace(' ', '')}.com"
-                    
-                    lead_data = LeadCreate(
-                        name=result.get('name', 'Unknown'),
-                        email=email,
-                        phone=result.get('phone', 'N/A'),
-                        source=scraper.lead_source or 'web_scraper',
-                        source_id=scraper.target_url,
-                        import_batch_id=batch_id,
-                        company_size=None,
-                        extra_data={
-                            "company_name": result.get('company', ''),
-                            "scraper_id": scraper.id,
-                            "scraper_name": scraper.name,
-                            "scraped_at": str(utcnow()),
-                            "target_url": scraper.target_url,
-                            "notes": f"Imported from scraper: {scraper.name}",
-                            "raw_data": result  # Store all scraped data
-                        }
-                    )
-                    
-                    LeadService.create_lead(db, lead_data, tenant_id)
-                    imported_count += 1
-                except Exception as e:
-                    print(f"Error importing lead: {e}")
-                    continue
-        
-        run.leads_imported = imported_count
-        
-        # Update scraper stats
-        scraper.total_runs += 1
-        scraper.total_leads_found += len(results)
-        scraper.total_leads_imported += imported_count
-        scraper.last_run = utcnow()
-        
-        db.commit()
-        db.refresh(run)
-        
+        if run.status == "failed":
+            # 502: we reached the app fine, the target site is the problem.
+            raise HTTPException(status_code=502, detail=outcome.summary())
         return run
-        
+
+    except HTTPException:
+        raise
     except Exception as e:
-        # Update run as failed
         run.status = "failed"
         run.completed_at = utcnow()
         run.error_message = str(e)
         db.commit()
-        
         raise HTTPException(status_code=500, detail=f"Scraping failed: {str(e)}")
 
 

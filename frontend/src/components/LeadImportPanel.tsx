@@ -2,6 +2,8 @@ import { useState } from "react";
 import { Button } from "./Button";
 import { Icon } from "./Icon";
 import api from "../services/api";
+import { parseCsvRows, matchLeadField } from "../lib/csv";
+import { useRefreshLeads } from "../hooks/useLeadsQuery";
 
 interface LeadImportResult {
   total: number;
@@ -68,6 +70,8 @@ export function LeadImportPanel() {
   );
   const [importHistory, setImportHistory] = useState<ImportBatch[]>([]);
   const [showHistory, setShowHistory] = useState(false);
+  const [skippedNotice, setSkippedNotice] = useState<string | null>(null);
+  const refreshLeads = useRefreshLeads();
 
   const handleFileUpload = async (
     event: React.ChangeEvent<HTMLInputElement>
@@ -77,54 +81,85 @@ export function LeadImportPanel() {
 
     setImporting(true);
     setImportResult(null);
+    setSkippedNotice(null);
 
     try {
-      // Parse CSV
+      // A real CSV parse: quoted fields, embedded commas/newlines, CRLF.
       const text = await file.text();
-      const lines = text.split("\n");
-      const headers = lines[0].split(",").map((h) => h.trim());
+      const rows = parseCsvRows(text);
 
       const leads = [];
-      for (let i = 1; i < lines.length; i++) {
-        if (!lines[i].trim()) continue;
+      let skippedRows = 0;
 
-        const values = lines[i].split(",");
-        const lead: any = { source: selectedSource };
+      for (const row of rows) {
+        const lead: any = { source: selectedSource, extra_data: {} };
+        let first = "";
+        let last = "";
 
-        // Map CSV columns based on source
-        headers.forEach((header, index) => {
-          const value = values[index]?.trim();
-          const headerLower = header.toLowerCase();
+        for (const [header, value] of Object.entries(row)) {
+          // Keep every column, so nothing is lost on import.
+          lead.extra_data[header] = value;
+          if (!value) continue;
 
-          if (headerLower.includes("name") || headerLower.includes("first")) {
-            lead.name = lead.name ? `${lead.name} ${value}` : value;
-          } else if (headerLower.includes("last")) {
-            lead.name = `${lead.name || ""} ${value}`.trim();
-          } else if (headerLower.includes("email")) {
-            lead.email = value;
-          } else if (headerLower.includes("phone")) {
-            lead.phone = value;
-          } else if (
-            headerLower.includes("company") &&
-            headerLower.includes("size")
-          ) {
-            lead.company_size = parseInt(value) || null;
-          } else if (
-            headerLower.includes("id") ||
-            headerLower.includes("url")
-          ) {
-            lead.source_id = value;
+          switch (matchLeadField(header)) {
+            case "name":
+              lead.name = value;
+              break;
+            case "first":
+              first = value;
+              break;
+            case "last":
+              last = value;
+              break;
+            case "email":
+              lead.email = value;
+              break;
+            case "phone":
+              lead.phone = value;
+              break;
+            case "company":
+              lead.extra_data.company_name = value;
+              break;
+            case "company_size": {
+              const size = parseInt(value, 10);
+              if (!Number.isNaN(size)) lead.company_size = size;
+              break;
+            }
+            case "source_id":
+              lead.source_id = value;
+              break;
           }
-
-          // Store additional fields in metadata
-          if (!lead.metadata) lead.metadata = {};
-          lead.metadata[header] = value;
-        });
-
-        // Validate required fields
-        if (lead.name && lead.email && lead.phone) {
-          leads.push(lead);
         }
+
+        // Only compose from first/last when there was no single name column.
+        if (!lead.name) lead.name = [first, last].filter(Boolean).join(" ");
+
+        if (lead.name && lead.email) {
+          // Phone is required by the API but often absent in real exports.
+          lead.phone = lead.phone || "N/A";
+          leads.push(lead);
+        } else {
+          skippedRows += 1;
+        }
+      }
+
+      if (leads.length === 0) {
+        setImportResult({
+          total: rows.length,
+          imported: 0,
+          skipped: rows.length,
+          errors: [
+            rows.length === 0
+              ? "That file has no data rows."
+              : "No row had both a name and an email. Check the column headers.",
+          ],
+        });
+        return;
+      }
+      if (skippedRows > 0) {
+        setSkippedNotice(
+          `${skippedRows} row${skippedRows === 1 ? "" : "s"} had no name or email and were not imported.`
+        );
       }
 
       const { data } = await api.post("/leads/import/bulk", {
@@ -132,6 +167,11 @@ export function LeadImportPanel() {
         skip_duplicates: true,
       });
       setImportResult(data);
+
+      // The import went straight to the API, so the leads list still holds a
+      // stale cached copy — without this the table shows nothing until the
+      // 5-minute staleTime expires or the page is hard-reloaded.
+      if (data?.imported > 0) refreshLeads();
 
       // Refresh history
       await fetchImportHistory();
@@ -280,6 +320,13 @@ export function LeadImportPanel() {
       </label>
 
       {/* Result */}
+      {skippedNotice && (
+        <div className="mt-5 flex items-start gap-2 rounded-lg border border-line bg-brand-softer/40 px-4 py-3 text-sm text-ink-soft">
+          <Icon name="alert" size={15} className="mt-0.5 shrink-0 text-haze" />
+          <span>{skippedNotice}</span>
+        </div>
+      )}
+
       {importResult && (
         <div className="mt-5 animate-rise-in rounded-lg border border-line p-4">
           <div className="flex items-center gap-2">

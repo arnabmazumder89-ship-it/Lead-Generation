@@ -10,6 +10,7 @@ import { WebLeadFinder } from "../components/WebLeadFinder";
 import { LeadImportPanel } from "../components/LeadImportPanel";
 import { Icon } from "../components/Icon";
 import { TierMeter } from "../components/TierMeter";
+import { FreshnessBadge } from "../components/FreshnessBadge";
 import {
   useLeads,
   useCreateLead,
@@ -463,12 +464,23 @@ export const LeadsPage: React.FC = () => {
       >
         {selectedLead && (
           <div className="space-y-6">
-            <div className="flex items-center gap-3 rounded-lg border border-line bg-brand-softer/40 px-4 py-3">
+            <div className="flex flex-wrap items-center gap-3 rounded-lg border border-line bg-brand-softer/40 px-4 py-3">
               <TierMeter score={selectedLead.lead_score} size="md" />
               <span className="font-mono text-xs uppercase tracking-wider text-haze">
                 score {selectedLead.lead_score}/100
               </span>
+              <FreshnessBadge
+                createdAt={selectedLead.created_at}
+                source={selectedLead.source}
+                className="ml-auto"
+              />
             </div>
+
+            {selectedLead.score_breakdown?.summary && (
+              <p className="-mt-2 text-sm text-ink-soft">
+                {selectedLead.score_breakdown.summary}
+              </p>
+            )}
             <div className="grid grid-cols-2 gap-4">
               {[
                 ["Email", selectedLead.email],

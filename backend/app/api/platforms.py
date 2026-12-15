@@ -8,6 +8,7 @@ import uuid
 from ..database.session import get_db
 from ..schemas.lead import LeadCreate, BulkLeadCreate
 from ..services.lead_service import LeadService
+from ..services.lead_identity import content_hash, placeholder_email
 from ..core.dependencies import get_current_user, get_current_tenant
 from ..models.user import User
 from ..integrations.platform_integrations import (
@@ -24,6 +25,49 @@ from ..integrations.platform_integrations import (
 )
 from ..integrations.n8n_webhook import N8nWebhook
 from ..core.time_utils import utcnow
+
+
+
+def platform_lead_to_create(record: Dict[str, Any], batch_id: str) -> LeadCreate:
+    """Map a platform integration's dict onto LeadCreate, safely.
+
+    Every search endpoint used to do `LeadCreate(**record)` directly. That
+    breaks the moment a source has no email for a record — Google Places never
+    returns one, so its transforms hardcode `"email": ""`, EmailStr rejected it,
+    and auto_import raised a ValidationError before importing anything.
+
+    A record with no contact still needs a stable, unique address so repeat
+    searches deduplicate instead of inserting the same business twice; the
+    placeholder is derived from the platform's own id where there is one.
+    """
+    email = str(record.get("email") or "").strip()
+    source = str(record.get("source") or "manual")
+    source_id = str(record.get("source_id") or "").strip()
+    extra = dict(record.get("extra_data") or {})
+
+    if "@" not in email:
+        identity = source_id or f"{source}:{content_hash(record)}"
+        # Prefer the business's own website domain so the address stays
+        # traceable; otherwise the shared sentinel domain.
+        email = placeholder_email(identity, extra.get("website", ""))
+        extra["email_is_placeholder"] = True
+
+    size = record.get("company_size")
+    try:
+        company_size = int(size) if size not in (None, "") else None
+    except (TypeError, ValueError):
+        company_size = None
+
+    return LeadCreate(
+        name=str(record.get("name") or "Unknown"),
+        email=email,
+        phone=str(record.get("phone") or "N/A"),
+        source=source,
+        company_size=company_size,
+        source_id=source_id or None,
+        import_batch_id=batch_id,
+        extra_data=extra,
+    )
 
 
 router = APIRouter(prefix="/platforms", tags=["platforms"])
@@ -47,6 +91,10 @@ class PlatformSearchResponse(BaseModel):
     total_leads_imported: int
     results_by_platform: Dict[str, int]
     import_batch_id: Optional[str] = None
+    # Per-platform failures. Previously these only reached the server console,
+    # so a search could report success while several of its sources were
+    # blocked and the caller had no way to tell.
+    platform_errors: Dict[str, Dict[str, str]] = {}
     message: str
 
 
@@ -200,10 +248,12 @@ async def search_all_platforms_no_ai(
     
     batch_id = str(uuid.uuid4())
     
+    platform_errors: Dict[str, Dict[str, str]] = {}
     results = search_all_platforms(
         query=request.query,
         platforms=request.platforms,
-        max_results_per_platform=request.max_results_per_platform
+        max_results_per_platform=request.max_results_per_platform,
+        errors=platform_errors,
     )
     
     # Count results
@@ -218,7 +268,7 @@ async def search_all_platforms_no_ai(
         all_leads = []
         for platform, platform_leads in results.items():
             for lead_data in platform_leads:
-                all_leads.append(LeadCreate(**lead_data))
+                all_leads.append(platform_lead_to_create(lead_data, batch_id))
         
         if all_leads:
             bulk_data = BulkLeadCreate(
@@ -251,7 +301,17 @@ async def search_all_platforms_no_ai(
         total_leads_imported=total_imported,
         results_by_platform=results_count,
         import_batch_id=batch_id,
-        message=f"Found {total_found} leads across {len(request.platforms)} platforms (NO AI). Imported {total_imported} new leads."
+        platform_errors=platform_errors,
+        message=(
+            f"Found {total_found} leads across {len(request.platforms)} platforms (NO AI). "
+            f"Imported {total_imported} new leads."
+            + (
+                f" {len(platform_errors)} platform(s) failed: "
+                + ", ".join(f"{k} ({v['kind']})" for k, v in platform_errors.items())
+                if platform_errors
+                else ""
+            )
+        )
     )
 
 
@@ -302,10 +362,12 @@ async def search_platforms(
         )
     
     # Search platforms
+    platform_errors: Dict[str, Dict[str, str]] = {}
     results = search_all_platforms(
         query=request.query,
         platforms=request.platforms,
-        max_results_per_platform=request.max_results_per_platform
+        max_results_per_platform=request.max_results_per_platform,
+        errors=platform_errors,
     )
     
     # Count total leads found
@@ -322,7 +384,7 @@ async def search_platforms(
         
         for platform, platform_leads in results.items():
             for lead_data in platform_leads:
-                all_leads.append(LeadCreate(**lead_data))
+                all_leads.append(platform_lead_to_create(lead_data, batch_id))
         
         if all_leads:
             bulk_data = BulkLeadCreate(
@@ -354,7 +416,17 @@ async def search_platforms(
         total_leads_imported=total_imported,
         results_by_platform=results_count,
         import_batch_id=batch_id,
-        message=f"Found {total_found} leads across {len(request.platforms)} platforms. Imported {total_imported} new leads."
+        platform_errors=platform_errors,
+        message=(
+            f"Found {total_found} leads across {len(request.platforms)} platforms. "
+            f"Imported {total_imported} new leads."
+            + (
+                f" {len(platform_errors)} platform(s) failed: "
+                + ", ".join(f"{k} ({v['kind']})" for k, v in platform_errors.items())
+                if platform_errors
+                else ""
+            )
+        )
     )
 
 
@@ -453,7 +525,7 @@ async def search_upwork(
     
     if auto_import and leads:
         batch_id = str(uuid.uuid4())
-        lead_creates = [LeadCreate(**lead) for lead in leads]
+        lead_creates = [platform_lead_to_create(lead, batch_id) for lead in leads]
         
         bulk_data = BulkLeadCreate(
             leads=lead_creates,
@@ -495,7 +567,7 @@ async def search_freelancer(
     
     if auto_import and leads:
         batch_id = str(uuid.uuid4())
-        lead_creates = [LeadCreate(**lead) for lead in leads]
+        lead_creates = [platform_lead_to_create(lead, batch_id) for lead in leads]
         
         bulk_data = BulkLeadCreate(
             leads=lead_creates,
@@ -536,7 +608,7 @@ async def search_remoteok(
     
     if auto_import and leads:
         batch_id = str(uuid.uuid4())
-        lead_creates = [LeadCreate(**lead) for lead in leads]
+        lead_creates = [platform_lead_to_create(lead, batch_id) for lead in leads]
         
         bulk_data = BulkLeadCreate(
             leads=lead_creates,
@@ -578,7 +650,7 @@ async def search_weworkremotely(
     
     if auto_import and leads:
         batch_id = str(uuid.uuid4())
-        lead_creates = [LeadCreate(**lead) for lead in leads]
+        lead_creates = [platform_lead_to_create(lead, batch_id) for lead in leads]
         
         bulk_data = BulkLeadCreate(
             leads=lead_creates,
@@ -661,7 +733,7 @@ async def search_linkedin(
     
     if request.auto_import and leads:
         batch_id = str(uuid.uuid4())
-        lead_creates = [LeadCreate(**lead) for lead in leads]
+        lead_creates = [platform_lead_to_create(lead, batch_id) for lead in leads]
         
         bulk_data = BulkLeadCreate(
             leads=lead_creates,
@@ -817,7 +889,7 @@ async def search_google(
     
     if request.auto_import and leads:
         batch_id = str(uuid.uuid4())
-        lead_creates = [LeadCreate(**lead) for lead in leads]
+        lead_creates = [platform_lead_to_create(lead, batch_id) for lead in leads]
         
         bulk_data = BulkLeadCreate(
             leads=lead_creates,
@@ -895,7 +967,7 @@ async def search_yellow_pages(
     
     if request.auto_import and leads:
         batch_id = str(uuid.uuid4())
-        lead_creates = [LeadCreate(**lead) for lead in leads]
+        lead_creates = [platform_lead_to_create(lead, batch_id) for lead in leads]
         
         bulk_data = BulkLeadCreate(
             leads=lead_creates,
@@ -984,7 +1056,7 @@ async def search_google_maps(
     
     if request.auto_import and leads:
         batch_id = str(uuid.uuid4())
-        lead_creates = [LeadCreate(**lead) for lead in leads]
+        lead_creates = [platform_lead_to_create(lead, batch_id) for lead in leads]
         
         bulk_data = BulkLeadCreate(
             leads=lead_creates,
