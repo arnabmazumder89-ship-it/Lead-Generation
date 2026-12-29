@@ -17,14 +17,14 @@ from urllib.parse import urlencode
 
 import requests
 from pydantic import HttpUrl, TypeAdapter, ValidationError
-from sqlalchemy import func, select, update
+from sqlalchemy import func, or_, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
 from ..core.config import is_local, settings
 from ..core.time_utils import utcnow
 from ..models import Opportunity, Profile, Prospect, SavedSearch, Source
-from . import adapters, eligibility, fetcher, radar
+from . import adapters, eligibility, fetcher, himalayas, radar
 from .skills import find_skills
 
 MAX_ROWS = 500
@@ -39,6 +39,8 @@ _last_search = float("-inf")
 _WHERE = re.compile(r"\b(?:remote|on-?\s?site|hybrid|in-?office|worldwide|anywhere|global|India)\b", re.I)
 _REMOTE = re.compile(r"\b(?:remote|worldwide|anywhere)\b", re.I)
 _EARLY = re.compile(r"\b(?:founding|co-?founders?|pre-?seed|seed|early[- ]stage|small team|(?:we.re|team of) (?:\d|1\d|two|three|four|five|six))\b", re.I)
+# Closed posts, and people looking for work who posted in the wrong thread.
+_NOT_A_JOB = re.compile(r"\W*(?:applications? closed|closed|filled|seeking (?:work|freelance)\b|location:)", re.I)
 _url = TypeAdapter(HttpUrl)
 
 
@@ -93,8 +95,10 @@ def add(db: Session, url: str, title: str, origin: str, company_name: str = "", 
 
 def suggest_queries(skills: list[str]) -> dict[str, list[str]]:
     """Starting points. Only skill names go into a query, never anything personal."""
-    top = [s for s in ("React", "RAG", "Python", "n8n", "TypeScript", "Django") if s in skills][:4] or skills[:4]
-    return {"hackernews": [f"{s} contract" for s in top]
+    main = [s for s in ("React", "RAG", "Python", "TypeScript", "n8n", "Django") if s in skills]
+    top = main[:4] or skills[:4]
+    more = (main + [s for s in skills if s not in main])[:6]
+    return {"himalayas": more or ["software engineer"], "hackernews": [f"{s} contract" for s in top]
             + ["part-time", "fractional", "freelance", "remote worldwide", "remote India"],
             "web": [f"{s} contract developer worldwide remote startup" for s in top]
             + ["AI startup contract developer worldwide remote"]}
@@ -103,7 +107,7 @@ def suggest_queries(skills: list[str]) -> dict[str, list[str]]:
 def search_problem(provider: str) -> Optional[str]:
     if not settings.DISCOVERY_ENABLED:
         return "Internet access is off. Set DISCOVERY_ENABLED=true in backend/.env and restart the backend."
-    if provider == "hackernews":
+    if provider != "web":
         return None
     if not settings.SEARXNG_URL:
         return "Web search isn't set up. The README has the steps, under Web search."
@@ -148,8 +152,7 @@ def _company(heading: str) -> str:
 
 
 def _add_post(db: Session, post: dict, text: str) -> bool:
-    # Closed posts, and people looking for work who posted in the wrong thread.
-    if not text or re.match(r"\W*(?:applications? closed|closed|filled|seeking (?:work|freelance)\b|location:)", text, re.I):
+    if not text or _NOT_A_JOB.match(text):
         return False
     heading = text.split("\n", 1)[0][:300]
     # Companies repeat the same post every month. Keep the first one seen, which is the newest.
@@ -272,10 +275,10 @@ def run_due_search(db: Session) -> bool:
     if not saved:
         return False
     # Moving the time on is the claim. After a failure or a crash, it is tried again in an hour.
-    search_id, query, saved.next_run_at = saved.id, saved.query, now + timedelta(hours=1)
+    search_id, provider, query, saved.next_run_at = saved.id, saved.provider, saved.query, now + timedelta(hours=1)
     db.commit()
     try:
-        done = {"added": search(db, "hackernews", query)["added"], "error": None, "next_run_at": utcnow() + timedelta(days=1)}
+        done = {"added": search(db, provider, query)["added"], "error": None, "next_run_at": utcnow() + timedelta(days=1)}
     except SearchError as exc:
         db.rollback()
         done = {"error": str(exc)}
@@ -307,6 +310,11 @@ def search(db: Session, provider: str, query: str) -> dict:
         raise SearchError(problem)
     if provider == "hackernews":
         return _hackernews(db, query)
+    if provider == "himalayas":
+        try:
+            return himalayas.search(db, query, {c.skill for c in radar.confirmed_claims(db, db.scalar(select(Profile)))})
+        except fetcher.FetchError as exc:
+            raise SearchError(f"Himalayas: {exc.message}")
     data = _query_searxng(query)
     results = data.get("results") or []
     failed = [str(e[0]) for e in data.get("unresponsive_engines") or [] if e]
@@ -322,6 +330,38 @@ def search(db: Session, provider: str, query: str) -> dict:
             continue
         added += add(db, url, _clean(r.get("title")), query, snippet=_clean(r.get("content"))[:500])
     return {"found": len(results[:50]), "added": added, "failed_engines": failed, "where": "the web"}
+
+
+def recheck_one(db: Session) -> bool:
+    """Look up the saved job checked longest ago, and close it if it is gone. False if all are fresh.
+
+    Job boards are re-read whole, so this covers Himalayas and Hacker News. Raises FetchError.
+    """
+    opp = db.scalar(select(Opportunity).join(Source).where(
+        Opportunity.status == "open", Opportunity.last_verified_at < utcnow() - timedelta(days=1),
+        or_(Source.kind == himalayas.KIND, Source.board.startswith(HN_ITEM, autoescape=True)),
+    ).order_by(Opportunity.last_verified_at).limit(1))
+    if not opp:
+        return False
+    if opp.source.kind == himalayas.KIND:
+        live = himalayas.is_live(opp.source.board)
+    else:
+        try:
+            item = json.loads(fetcher.fetch_api(f"{HN_API}/items/{int(opp.source.board.removeprefix(HN_ITEM))}"))
+            text = adapters.html_to_text(item.get("text") or "")
+            live = bool(text) and not _NOT_A_JOB.match(text)
+        except ValueError:
+            raise fetcher.FetchError("bad_payload", "Hacker News returned data in an unexpected format.")
+        except fetcher.FetchError as exc:
+            if exc.code != "not_found":
+                raise
+            live = False
+    if live:
+        opp.last_verified_at = utcnow()
+    else:
+        opp.status = "closed"
+    db.commit()
+    return True
 
 
 # ----------------------------------------------------------------------- csv

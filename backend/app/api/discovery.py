@@ -153,10 +153,11 @@ def add_manual(data: ManualJob, db: Session = Depends(get_db)):
 
 class SearchIn(BaseModel):
     query: str = Field(min_length=2, max_length=200)
-    provider: Literal["hackernews", "web"] = "hackernews"
+    provider: Literal["himalayas", "hackernews", "web"] = "hackernews"
 
 
 class SavedSearchesIn(BaseModel):
+    provider: Literal["himalayas", "hackernews"] = "hackernews"
     queries: list[Annotated[str, Field(min_length=2, max_length=200)]] = Field(min_length=1, max_length=MAX_SAVED_SEARCHES)
 
 
@@ -172,10 +173,10 @@ class ProspectUpdate(BaseModel):
 def list_prospects(profile: Profile = Depends(current_profile), db: Session = Depends(get_db)):
     daily = db.scalars(select(SavedSearch).order_by(SavedSearch.created_at, SavedSearch.id)).all()
     return {
-        "problems": {p: prospects.search_problem(p) for p in ("hackernews", "web")},
+        "problems": {p: prospects.search_problem(p) for p in ("himalayas", "hackernews", "web")},
         "suggestions": prospects.suggest_queries([c.skill for c in radar.confirmed_claims(db, profile)]),
         **prospects.review_list(db, profile),
-        "daily": [{"id": d.id, "query": d.query, "last_run_at": d.last_run_at, "added": d.added, "error": d.error}
+        "daily": [{"id": d.id, "provider": d.provider, "query": d.query, "last_run_at": d.last_run_at, "added": d.added, "error": d.error}
                   for d in daily],
     }
 
@@ -232,8 +233,8 @@ def search(data: SearchIn, db: Session = Depends(get_db)):
 def save_searches(data: SavedSearchesIn, db: Session = Depends(get_db)):
     """Repeat these every day. The worker runs new ones straight away."""
     for query in data.queries:
-        db.execute(insert(SavedSearch).values(query=" ".join(query.lower().split()))
-                   .on_conflict_do_nothing(index_elements=["query"]))
+        db.execute(insert(SavedSearch).values(provider=data.provider, query=" ".join(query.lower().split()))
+                   .on_conflict_do_nothing(index_elements=["provider", "query"]))
     if db.scalar(select(func.count(SavedSearch.id))) > MAX_SAVED_SEARCHES:
         db.rollback()
         raise HTTPException(409, f"Keep at most {MAX_SAVED_SEARCHES} daily searches. Remove one first.")

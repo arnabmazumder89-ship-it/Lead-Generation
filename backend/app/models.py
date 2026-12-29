@@ -70,6 +70,7 @@ class Company(Base):
     canonical_domain = Column(String, unique=True, nullable=True)
     do_not_contact = Column(Boolean, nullable=False, default=False)
     is_demo = Column(Boolean, nullable=False, default=False)
+    hidden = Column(Boolean, nullable=False, default=False, server_default=false())  # kept out of the job list
     first_seen_at = ts(False, utcnow)
 
 
@@ -79,7 +80,7 @@ class Source(Base):
     __table_args__ = (UniqueConstraint("kind", "board"),)
     id = pk()
     company_id = fk("companies.id")
-    kind = Column(String, nullable=False)  # greenhouse|lever|lever_eu|ashby|manual|demo
+    kind = Column(String, nullable=False)  # greenhouse|lever|lever_eu|ashby|himalayas|manual|demo
     board = Column(String, nullable=False)
     enabled = Column(Boolean, nullable=False, default=False)
     reviewed_at = ts()  # when the owner last confirmed the source's terms
@@ -126,6 +127,7 @@ class Opportunity(Base):
     geographic_status = Column(String, nullable=False, default="unknown")
     engagement_status = Column(String, nullable=False, default="unknown")
     status = Column(String, nullable=False, default="open")  # open|closed|dismissed
+    ai_training = Column(Boolean, nullable=False, default=False, server_default=false())  # rating or labelling for AI models
     # The owner offers contract help to a company whose post asks for something else, usually full-time.
     is_pitch = Column(Boolean, nullable=False, default=False, server_default=false())
     missed_runs = Column(Integer, nullable=False, default=0)
@@ -207,10 +209,12 @@ class Prospect(Base):
 
 
 class SavedSearch(Base):
-    """A Hacker News search the worker repeats every day."""
+    """A search the worker repeats every day."""
     __tablename__ = "saved_searches"
+    __table_args__ = (UniqueConstraint("provider", "query"),)
     id = pk()
-    query = Column(String, unique=True, nullable=False)
+    provider = Column(String, nullable=False, default="hackernews", server_default="hackernews")
+    query = Column(String, nullable=False)
     next_run_at = ts(False, utcnow)
     last_run_at = ts()  # empty while waiting for its first or a requested run
     added = Column(Integer, nullable=False, default=0)  # new links in the last run

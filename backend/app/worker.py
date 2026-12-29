@@ -22,6 +22,7 @@ LEASE = timedelta(minutes=10)
 MAX_ATTEMPTS = 3
 MAX_JOBS_PER_RUN = 2000
 RESCORE_EVERY = timedelta(hours=6)
+_recheck_after = utcnow()
 
 
 def claim(db):
@@ -95,13 +96,23 @@ def run_once() -> bool:
 
 
 def run_daily() -> bool:
-    """Queue boards not read in the last day, and run one saved search that is due."""
+    """Queue boards not read in the last day, then run one saved search or recheck one saved job that is due."""
+    global _recheck_after
     if not settings.DISCOVERY_ENABLED:
         return False
     with SessionLocal() as db:
         radar.queue_runs(db, utcnow() - timedelta(days=1))
         db.commit()
-        return prospects.run_due_search(db)
+        if prospects.run_due_search(db):
+            return True
+        if utcnow() < _recheck_after:
+            return False
+        try:
+            return prospects.recheck_one(db)
+        except fetcher.FetchError as exc:
+            log.warning("recheck failed, trying again in an hour: %s", exc.message)
+            _recheck_after = utcnow() + timedelta(hours=1)
+            return False
 
 
 def loop(stop: threading.Event) -> None:

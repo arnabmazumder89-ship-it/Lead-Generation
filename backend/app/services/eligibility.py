@@ -64,6 +64,11 @@ _FLEXIBLE = _rx(
 _HOURS = _rx(
     r"\b(\d{1,3})(?:\s*(?:-|–|to)\s*(\d{1,3}))?\s*\+?\s*(?:hours?|hrs?|h)\s*(?:per|/|a|each)\s*(?:week|wk)\b"
 )
+_AI_TRAINING = _rx(
+    r"\bAI (?:train(?:er|ing)|tutor)\b|\bRLHF\b|\bdata (?:annotat|label)\w+|\bannotation\b|\bmodel-generated code\b"
+    r"|\brate and compare\b[^.\n]{0,30}\bresponses\b|\btrain(?:ing)?\b[^.\n]{0,30}\badvanced AI models\b"
+)
+_AI_TRAINING_FIRMS = _rx(r"^(?:Mercor|Rise Data Labs|SME Careers|Alignerr|Outlier|DataAnnotation|Appen|Toloka|Invisible Technologies)\b")
 _SAVES = _rx(r"\bsav(?:e|es|ing|ed)\b")
 
 
@@ -190,6 +195,10 @@ def _engagement(job: JobFacts, text: str, max_hours: int, full_time_ok: bool, ou
         full, flexible = True, False
         note("Full-time commitment", *m.span())
 
+    also_full = kind and flexible and _FULL_TIME.search(text, body)
+    if also_full:
+        note("Also mentions full-time", *also_full.span())
+
     hours = None
     for m in _HOURS.finditer(text, body):
         if _SAVES.search(text[max(0, m.start() - 40):m.start()]):
@@ -205,7 +214,15 @@ def _engagement(job: JobFacts, text: str, max_hours: int, full_time_ok: bool, ou
     elif hours is not None:
         out.engagement, out.engagement_fit = "compatible", 1.0
     elif flexible:
-        out.engagement_fit = 0.5  # right shape, hours not stated: still unknown
+        out.engagement_fit = 0.25 if also_full else 0.5  # right shape, hours not stated: still unknown
+
+
+def is_ai_training(company: str, title: str, text: str) -> bool:
+    """Work rating, labelling or writing data for AI models. One passing mention is not enough."""
+    if _AI_TRAINING_FIRMS.search(company) or _AI_TRAINING.search(title):
+        return True
+    mentions = len(_AI_TRAINING.findall(text))
+    return mentions > 1 or bool(mentions and re.search(r"\b(?:expert|specialist)\b", title, re.I))
 
 
 def assess(job: JobFacts, max_hours: int = 10, full_time_ok: bool = False) -> Verdict:

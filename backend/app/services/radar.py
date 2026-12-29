@@ -1,10 +1,11 @@
 """Store postings, read evidence out of them, and score them."""
 import hashlib
+import re
 from datetime import datetime, timedelta
 from typing import Optional
 from urllib.parse import urlparse
 
-from sqlalchemy import or_, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
 from ..core.time_utils import utcnow
@@ -12,7 +13,7 @@ from ..models import (AuditEvent, Claim, Company, CvVersion, Document, Evidence,
                       Opportunity, Profile, Run, Source)
 from . import adapters, scoring
 from .adapters import PARSER_VERSION, Job
-from .eligibility import Finding, JobFacts, assess
+from .eligibility import Finding, JobFacts, assess, is_ai_training
 from .skills import find_requirements, find_skills
 
 STALE_AFTER = timedelta(days=7)
@@ -113,6 +114,17 @@ def ingest(db: Session, source: Source, job: Job, trust: str) -> str:
     return outcome
 
 
+def find_copy(db: Session, company: str, title: str, source: Optional[Source]) -> Optional[Opportunity]:
+    """The same job, by company and title, already saved from somewhere else."""
+    plain = lambda column: func.regexp_replace(func.lower(column), r"\W+", "", "g")
+    name, heading = (re.sub(r"\W+", "", t.lower()) for t in (company, title))
+    if not name or not heading:
+        return None
+    query = select(Opportunity).join(Company, Company.id == Opportunity.company_id).where(
+        Opportunity.status.in_(("open", "dismissed")), plain(Company.name) == name, plain(Opportunity.title) == heading)
+    return db.scalar((query.where(Opportunity.source_id != source.id) if source else query).limit(1))
+
+
 def mark_missing(db: Session, source: Source, seen: set[str]) -> int:
     """After a successful, complete read of a board: close postings gone twice in a row."""
     closed = 0
@@ -133,6 +145,7 @@ def analyse(db: Session, opp: Opportunity, profile: Profile, claims: list[Claim]
     verdict = assess(facts, profile.max_hours_per_week, profile.full_time_allowed)
     requirements = find_requirements(doc.text)
     opp.geographic_status, opp.engagement_status = verdict.geography, verdict.engagement
+    opp.ai_training = is_ai_training(opp.company.name, opp.title, opp.description)
 
     findings = verdict.findings + [Finding("skill", s, r["start"], r["end"]) for s, r in requirements.items()]
     have = {(e.purpose, e.start_offset, e.end_offset)

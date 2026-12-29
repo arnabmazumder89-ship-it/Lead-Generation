@@ -48,7 +48,8 @@ and can never be exported.
    hours confirmed, posting read from its source within 7 days, and no "do not contact" mark.
 
 The score is a fixed weighted sum (`backend/app/services/scoring.py`): skills 35,
-country 20, hours 20, seniority 10, source quality 10, freshness 5. It only
+country 20, hours 20, seniority 10, source quality 10, freshness 5.
+Matching fewer than three skills lowers the skills part. It only
 ranks jobs. It never overrides eligibility.
 
 ## Settings (`backend/.env`)
@@ -64,6 +65,11 @@ ranks jobs. It never overrides eligibility.
 
 ## Search
 
+**Himalayas** searches [their](https://himalayas.app) public API for contract and
+part-time jobs open worldwide or to India. Jobs naming one of your skills go
+straight to Opportunities. Their terms ask you to apply through the link they
+give and not to pass the jobs on to other sites.
+
 **Hacker News** searches the last three "Who is hiring?" threads through its
 public API. It needs only `DISCOVERY_ENABLED=true`. The fixed rules sort the
 posts, so ones that rule you out go to the bottom. Older posts may be filled.
@@ -75,7 +81,8 @@ post and drafts an offer of contract help. Hours and an unstated country don't
 block exporting a pitch, because the message asks about them. Every other check
 still applies, and you send it yourself.
 
-**Daily searches** repeat on Hacker News once a day while the backend is running.
+**Daily searches** repeat once a day while the backend is running. Saved jobs from
+Himalayas and Hacker News are rechecked daily and closed when they are gone.
 Job boards you turned on are read daily as well. To stop one, remove the search
 or turn the board off.
 
@@ -93,6 +100,13 @@ remove any you may not use in `configs/searxng/settings.yml`.
 2. Run `docker compose up -d searxng`
 3. In `backend/.env`, set `SEARXNG_URL=http://127.0.0.1:8888` and
    `DISCOVERY_ENABLED=true`, then restart the backend.
+
+## Filters
+
+Opportunities can be filtered by date, hours, pay, country and company. By default
+it shows three jobs per company and leaves out AI-training gigs (rating or
+labelling data for AI models); the page shows how many were left out. Pay is
+compared in US dollars only, and jobs that don't state it always show.
 
 ## CSV import
 
@@ -121,7 +135,7 @@ writes, then `python setup_database.py`.
 | Spec phase | State |
 |---|---|
 | 0 Foundation | Login, migrations, tests. No CI or full container setup |
-| 1 Discovery | Greenhouse, Lever, Ashby, single jobs, durable queue. Hacker News, web search, CSV import, daily runs while the app is open |
+| 1 Discovery | Greenhouse, Lever, Ashby, single jobs, durable queue. Himalayas, Hacker News, web search, CSV import, daily runs while the app is open |
 | 2 Matching | CV skills, eligibility, evidence, score. Rules only; no model extraction or embeddings |
 | 3 CRM and drafts | Versioned drafts, gated export. No contacts, company pages or dark theme |
 | 4 Delivery | Not built |

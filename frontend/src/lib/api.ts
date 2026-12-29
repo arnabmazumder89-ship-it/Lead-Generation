@@ -62,6 +62,11 @@ export interface Row {
   engagement: string;
   excluded: boolean;
   is_pitch: boolean;
+  ai_training: boolean;
+  source_kind: string;
+  company_id: string;
+  company_hidden: boolean;
+  published_at: string | null;
   status: string;
   score: number | null;
   last_verified_at: string;
@@ -85,7 +90,6 @@ export interface Draft {
 }
 
 export interface Detail extends Row {
-  company_id: string;
   do_not_contact: boolean;
   description: string;
   trust_level: string;

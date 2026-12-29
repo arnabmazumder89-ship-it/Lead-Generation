@@ -16,6 +16,7 @@ const COMPONENTS: Record<string, string> = {
 const TRUST: Record<string, string> = {
   first_party: "Read directly from the source",
   owner_supplied: "Pasted in by you, not verified",
+  aggregator: "Read from a job site, not the company itself",
   demo: "Demo data",
 };
 
@@ -45,12 +46,15 @@ const Score: React.FC<{ match: NonNullable<Detail["match"]> }> = ({ match }) => 
   </Panel>
 );
 
-const ContactPanel: React.FC<{ o: Detail }> = ({ o }) => {
-  const suppress = useChange((v: boolean) => api(`/companies/${o.company_id}`, "PATCH", { do_not_contact: v }));
+const CompanyPanel: React.FC<{ o: Detail }> = ({ o }) => {
+  const change = useChange((body: { do_not_contact?: boolean; hidden?: boolean }) => api(`/companies/${o.company_id}`, "PATCH", body));
   return (
-    <Panel title="Contact">
-      <ErrorNote error={suppress.error} />
-      <Check checked={o.do_not_contact} onChange={(v) => suppress.mutate(v)}>Do not contact this company</Check>
+    <Panel title="Company">
+      <ErrorNote error={change.error} />
+      <div className="space-y-2">
+        <Check checked={o.do_not_contact} onChange={(v) => change.mutate({ do_not_contact: v })}>Do not contact this company</Check>
+        <Check checked={o.company_hidden} onChange={(v) => change.mutate({ hidden: v })}>Hide its jobs from the list</Check>
+      </div>
     </Panel>
   );
 };
@@ -90,6 +94,7 @@ export const OpportunityPage: React.FC = () => {
         {o.status !== "open" && <Badge>{o.status}</Badge>}
         {o.stale && <Badge tone="warn">Not checked recently</Badge>}
         {o.is_demo && <DemoBadge />}
+        {o.ai_training && <Badge tone="warn">AI-training gig</Badge>}
         {o.is_pitch && <Badge>Your pitch, not an application</Badge>}
         {o.pay && <Badge>{[o.pay.min, o.pay.max].filter(Boolean).join("–")} {o.pay.currency} {o.pay.unit}</Badge>}
       </div>
@@ -98,7 +103,7 @@ export const OpportunityPage: React.FC = () => {
       <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
         <div className="space-y-6">
           <Panel title="Evidence">
-            <p className="mb-3 text-sm text-ink-soft">{TRUST[o.trust_level]}. Last checked {formatDate(o.last_verified_at)}.</p>
+            <p className="mb-3 text-sm text-ink-soft">{TRUST[o.trust_level]}. Last checked {formatDate(o.last_verified_at)}.{o.source_kind === "himalayas" && <> Source: <a href={o.url} target="_blank" rel="noreferrer" className="font-semibold text-signal underline">this job on Himalayas</a>.</>}</p>
             {["geography", "engagement"].map((purpose) => {
               const rows = o.evidence.filter((e) => e.purpose === purpose);
               return (
@@ -156,7 +161,7 @@ export const OpportunityPage: React.FC = () => {
         </div>
         <div className="space-y-6">
           {o.match && <Score match={o.match} />}
-          <ContactPanel o={o} />
+          <CompanyPanel o={o} />
         </div>
       </div>
     </>

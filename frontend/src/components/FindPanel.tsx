@@ -1,4 +1,5 @@
 import React, { useState } from "react";
+import { Link } from "react-router-dom";
 import { api, Prospect, useApi, useChange } from "../lib/api";
 import { Button } from "./Button";
 import { PitchPanel } from "./PitchPanel";
@@ -6,8 +7,9 @@ import { Badge, ErrorNote, Field, formatDate, Panel } from "./ui";
 
 interface Import { boards: number; jobs: number; links: number; duplicates: number; errors: { line: number; message: string }[] }
 interface Found { found: number; added: number; failed_engines: string[]; where: string }
-type Provider = "hackernews" | "web";
-interface Daily { id: string; query: string; last_run_at: string | null; added: number; error: string | null }
+type Provider = "himalayas" | "hackernews" | "web";
+const NAMES: Record<string, string> = { himalayas: "Himalayas", hackernews: "Hacker News" };
+interface Daily { id: string; provider: string; query: string; last_run_at: string | null; added: number; error: string | null }
 interface Leads { problems: Record<Provider, string | null>; suggestions: Record<Provider, string[]>; total: number; items: Prospect[]; pitch_total: number; pitches: Prospect[]; daily: Daily[] }
 
 const TEMPLATE = "data:text/csv;charset=utf-8," + encodeURIComponent("company,url,website,title,location,employment_type,description\n");
@@ -17,10 +19,10 @@ export const FindPanel: React.FC<{ onPick: (p: Prospect) => void }> = ({ onPick 
   const { data, error, refetch } = useApi<Leads>("/prospects",
     (d) => (d && !d.problems.hackernews && d.daily.some((s) => !s.last_run_at) ? 3000 : false));
   const [query, setQuery] = useState("");
-  const [provider, setProvider] = useState<Provider>("hackernews");
+  const [provider, setProvider] = useState<Provider>("himalayas");
   const [fileError, setFileError] = useState("");
   const search = useChange((q: string) => api<Found>("/searches", "POST", { query: q, provider }));
-  const save = useChange((queries: string[]) => api("/saved-searches", "POST", { queries }));
+  const save = useChange((queries: string[]) => api("/saved-searches", "POST", { provider, queries }));
   const runDaily = useChange(() => api("/saved-searches/run", "POST"));
   const forget = useChange((id: string) => api(`/saved-searches/${id}`, "DELETE"));
   const upload = useChange((text: string) => api<Import>("/imports/csv", "POST", { text }));
@@ -46,6 +48,7 @@ export const FindPanel: React.FC<{ onPick: (p: Prospect) => void }> = ({ onPick 
           <div className="mb-3">
             <Field label="Where">
               <select className="field-input" value={provider} onChange={(e) => { setProvider(e.target.value as Provider); search.reset(); }}>
+                <option value="himalayas">Himalayas, contract and part-time jobs</option>
                 <option value="hackernews">Hacker News, last three months of hiring posts</option>
                 <option value="web">The web, through your SearXNG</option>
               </select>
@@ -67,9 +70,9 @@ export const FindPanel: React.FC<{ onPick: (p: Prospect) => void }> = ({ onPick 
               </li>
             ))}
           </ul>
-          {provider === "hackernews" && !!data && (
+          {provider !== "web" && !!data && (
             <div className="mt-3 flex flex-wrap gap-2">
-              <Button variant="secondary" disabled={save.isPending} onClick={() => save.mutate(data.suggestions.hackernews)}>Search all of these daily</Button>
+              <Button variant="secondary" disabled={save.isPending} onClick={() => save.mutate(data.suggestions[provider])}>Search all of these daily</Button>
               {query.trim().length > 1 && (
                 <Button variant="ghost" disabled={save.isPending} onClick={() => save.mutate([query])}>Search “{query.trim().slice(0, 30)}” daily</Button>
               )}
@@ -78,13 +81,14 @@ export const FindPanel: React.FC<{ onPick: (p: Prospect) => void }> = ({ onPick 
           <p role="status" className="mt-3 text-sm text-ink-soft">
             {search.data && !search.isPending &&
               `${search.data.found} results from ${search.data.where}, ${search.data.added} new.${search.data.failed_engines.length ? ` No answer from ${search.data.failed_engines.join(", ")}.` : ""}`}
+            {search.data && !search.isPending && provider === "himalayas" && <> They're saved in <Link to="/opportunities" className="font-semibold text-signal underline">Opportunities</Link>, from <a href="https://himalayas.app" target="_blank" rel="noreferrer" className="underline">Himalayas</a>.</>}
           </p>
         </Panel>
 
         <div className="grid min-w-0 gap-6">
         <Panel title="Daily searches" aside={!!data?.daily.length && <Button variant="ghost" disabled={!!data.problems.hackernews || runDaily.isPending} onClick={() => runDaily.mutate()}>Run now</Button>}>
           <p className="mb-3 text-sm text-ink-soft">
-            Repeated once a day on Hacker News while the app is running. Job boards you turned on are read daily too.
+            Repeated once a day while the app is running. Job boards you turned on are read daily too, and saved jobs are rechecked.
           </p>
           <ErrorNote error={save.error ?? runDaily.error ?? forget.error} />
           {data?.daily.length === 0 && <p className="text-sm text-ink-soft">None yet. Use “Search all of these daily” to start.</p>}
@@ -92,7 +96,7 @@ export const FindPanel: React.FC<{ onPick: (p: Prospect) => void }> = ({ onPick 
             {data?.daily.map((d) => (
               <li key={d.id} className="flex items-center justify-between gap-3 py-1.5 text-sm">
                 <div className="min-w-0">
-                  <p className="break-words font-semibold text-ink">{d.query}</p>
+                  <p className="break-words font-semibold text-ink">{d.query} <span className="font-normal text-ink-soft">on {NAMES[d.provider]}</span></p>
                   <p className={d.error ? "text-red-800" : "text-ink-soft"}>
                     {!d.last_run_at ? "Waiting to run" : d.error ?? `${d.added} new, ${formatDate(d.last_run_at)}`}
                   </p>

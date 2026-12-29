@@ -192,6 +192,81 @@ def test_pitches(client, db, monkeypatch):
     assert client.post(f"{API}/opportunities/{opp}/draft", json={}).status_code == 409
 
 
+def himalayas_job(slug="react-dev", company="Acme", **kw):
+    now = utcnow().timestamp()
+    cslug = company.lower().replace(" ", "-")
+    guid = f"https://himalayas.app/companies/{cslug}/jobs/{slug}"
+    return {"guid": guid, "applicationLink": guid + "?utm_source=api", "title": "React Developer", "companyName": company,
+            "employmentType": "Contractor", "locationRestrictions": [], "description": "<p>React work.</p>",
+            "pubDate": now - 86400, "expiryDate": now + 86400 * 30, "minSalary": None, "maxSalary": None,
+            "currency": "USD", "salaryPeriod": "annual", **kw}
+
+
+def test_himalayas(client, db, monkeypatch):
+    jobs = [
+        himalayas_job(),
+        himalayas_job("react-dev-2", title="React  developer!"),  # a repost of the same job
+        himalayas_job("go-dev", title="Go Developer", description="Golang only."),  # none of the owner's skills
+        himalayas_job("old", title="Old React", expiryDate=1),
+        himalayas_job("paid", title="Paid React", minSalary=10, maxSalary=20, salaryPeriod="hourly"),
+        himalayas_job("full", title="Busy React", description="React. This is full-time.", pubDate=utcnow().timestamp() - 86400 * 20),
+        himalayas_job("india", "Beta", title="React Lead", locationRestrictions=["Germany", "India"]),
+        himalayas_job("bad", "Evil", guid="https://evil.example/companies/a/jobs/b"),
+        himalayas_job("trainer", "Mercor", title="React Expert"),
+        himalayas_job("link", "Gamma", title="React Guru", applicationLink="javascript:alert(1)")]
+    lookups = {}
+
+    def fetch(url):
+        assert url.startswith("https://himalayas.app/jobs/api/")
+        if "/search?" in url:
+            assert "employment_type=Contractor%2CPart+Time" in url
+            return json.dumps({"jobs": jobs if "worldwide=true" in url else []}).encode()
+        result = lookups[url.rsplit("/", 1)[1]]
+        if isinstance(result, Exception):
+            raise result
+        return json.dumps({"job": result}).encode()
+    monkeypatch.setattr(fetcher, "fetch_api", fetch)
+    confirm_all(client)
+    find = lambda: ok(client.post(f"{API}/searches", json={"query": "react", "provider": "himalayas"}))
+    result = find()
+    assert (result["found"], result["added"], find()["added"]) == (7, 6, 0)
+
+    show = lambda **p: ok(client.get(f"{API}/opportunities", params=p))
+    titles = lambda **p: {o["title"] for o in show(**p)["items"]}
+    everything = {"React Developer", "Paid React", "Busy React", "React Lead", "React Guru"}
+    assert titles() == everything and show()["ai_training"] == 1
+    assert titles(include_ai_training=True) == everything | {"React Expert"}
+    assert titles(posted_days=7) == everything - {"Busy React"} == titles(hours="no_full_time")
+    assert titles(min_pay=50) == everything - {"Paid React"}  # unstated pay is not low pay
+    assert titles(min_pay=15) == everything
+    limited = show(per_company=1)
+    assert (limited["total"], limited["more_from_companies"]) == (3, 2)
+    items = {o["title"]: o for o in show()["items"]}
+    assert items["React Lead"]["geography"] == "confirmed_india"
+    assert items["React Guru"]["url"] == "https://himalayas.app/companies/gamma/jobs/link"
+    assert items["React Developer"]["url"].endswith("?utm_source=api")
+    company = f"{API}/companies/{items['React Developer']['company_id']}"
+    ok(client.patch(company, json={"hidden": True}))
+    assert titles() == {"React Lead", "React Guru"} and titles(include_hidden=True) == everything
+    ok(client.patch(company, json={"hidden": False}))
+
+    # Rechecked after a day: closed if gone, kept if live, and left alone if the site has trouble.
+    assert not worker.run_daily()
+    db.execute(update(Opportunity).values(status="dismissed"))
+    db.execute(update(Opportunity).where(Opportunity.title.in_(("React Lead", "Paid React")))
+               .values(status="open", last_verified_at=utcnow() - timedelta(days=2)))
+    db.commit()
+    lookups.update(india=fetcher.FetchError("http_410", "gone"), paid=jobs[4])
+    assert worker.run_daily() and worker.run_daily() and not worker.run_daily()
+    assert titles() == {"Paid React"}
+    db.execute(update(Opportunity).where(Opportunity.title == "Paid React").values(last_verified_at=utcnow() - timedelta(days=2)))
+    db.commit()
+    lookups["paid"] = fetcher.FetchError("http_503", "busy", retryable=True)
+    monkeypatch.setattr(worker, "_recheck_after", utcnow())
+    assert not worker.run_daily() and titles() == {"Paid React"}
+    assert worker._recheck_after > utcnow() + timedelta(minutes=50)
+
+
 def test_nothing_is_fetched_while_discovery_is_off(client, monkeypatch):
     monkeypatch.setattr(fetcher.settings, "DISCOVERY_ENABLED", False)
     monkeypatch.setattr(fetcher.socket, "getaddrinfo", lambda *a, **k: pytest.fail("reached the network"))

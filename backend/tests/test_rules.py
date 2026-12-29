@@ -6,7 +6,7 @@ import time
 import pytest
 
 from app.core.config import ollama_problem
-from app.services import adapters, fetcher, scoring
+from app.services import adapters, eligibility, fetcher, scoring
 from app.services.eligibility import JobFacts, assess
 from app.services.skills import find_requirements, find_skills
 
@@ -39,12 +39,25 @@ def test_geography(expected, text, kw):
     assert assess(JobFacts("Engineer", text, **kw)).geography == expected
 
 
+@pytest.mark.parametrize("expected,company,title,text", [
+    (True, "Rise Data Labs", "NLP Specialist", "x"),
+    (True, "Acme", "AI Trainer (Maths)", "x"),
+    (True, "Acme", "React Engineer", "Rate and compare multiple AI responses. Some AI training experience."),
+    (True, "Acme", "Aerodynamics Expert", "Help with AI training."),
+    (False, "Scopic", "Machine Learning Engineer", "Build models. Annotation tools are a plus."),
+    (False, "Acme", "AI Engineer", "Build RAG apps and review AI output."),
+])
+def test_ai_training_gigs(expected, company, title, text):
+    assert eligibility.is_ai_training(company, title, text) is expected
+
+
 @pytest.mark.parametrize("expected,fit,text,kind", [
     ("compatible", 1.0, "5-10 hours per week", "Contract"),
     ("compatible", 1.0, "Part-time, 8 hrs a week", ""),
     ("compatible", 1.0, "REMOTE | Contract, hourly, 10-20 h/week", ""),
     ("incompatible", 0.0, "A paid contract, 20-30+ hours/week", "Contract"),
     ("unknown", 0.5, "Scope to be agreed", "Contract"),
+    ("unknown", 0.25, "This is a full-time role", "Contractor"),
     ("unknown", 0.5, "Freelance help wanted", ""),
     ("unknown", 0.0, "A great job", ""),
     ("unknown", 0.5, "Our tool saves teams 10 hours per week", "Contract"),
@@ -75,7 +88,8 @@ def test_skills_and_requirements():
     assert not find_skills("We react to storage needs, go far, and stay swift.")
     reqs = find_requirements("Requirements:\nReact\nNice to have:\nPython\nYou will need:\nDjango")
     assert {k: v["must_have"] for k, v in reqs.items()} == {"React": True, "Python": False, "Django": True}
-    assert scoring.skill_match(reqs, {"React"}) == 2 / 5
+    assert scoring.skill_match(reqs, {"React"}) == pytest.approx(2 / 5 / 3)  # one match is weak evidence
+    assert scoring.skill_match(reqs, {"React", "Python", "Django"}) == 1
     assert scoring.skill_match({}, {"React"}) == 0
 
 
