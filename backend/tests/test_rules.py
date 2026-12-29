@@ -1,6 +1,7 @@
 """Eligibility, scoring, skills, parsing and URL safety. No database."""
 import json
 import socket
+import time
 
 import pytest
 
@@ -110,12 +111,8 @@ def test_internal_addresses_are_refused(url):
         fetcher.check_public(url)
 
 
-class FakeResponse:
-    def __init__(self, status=200, body=b"", headers=None):
-        self.status, self.body, self.headers = status, body, headers or {}
-
-    def close(self): pass
-    def stream(self, *a, **k): yield self.body
+def FakeResponse(status=200, body=b"", headers=None):
+    return status, body, headers or {}
 
 
 @pytest.fixture
@@ -130,7 +127,7 @@ def web(monkeypatch):
     def resolve(host, port, *a, **k):
         ip = host if host[0].isdigit() else "93.184.216.34"
         return [(socket.AF_INET, 1, 6, "", (ip, port))]
-    monkeypatch.setattr(fetcher, "_open", get)
+    monkeypatch.setattr(fetcher, "_exchange", get)
     monkeypatch.setattr(fetcher.socket, "getaddrinfo", resolve)
     monkeypatch.setattr(fetcher, "MIN_INTERVAL_SECONDS", 0)
     return pages, seen
@@ -144,26 +141,58 @@ def test_redirect_to_internal_address_is_refused(web):
     assert seen == ["https://a.com/"]
 
 
-def test_connects_to_the_checked_address():
-    """The name does not resolve, so this only works if the given IP is dialled."""
+@pytest.fixture
+def serve():
+    """A local server. The hostname never resolves, so it is reached only if the given IP is dialled."""
     import http.server
     import threading
+    servers = []
 
-    class Handler(http.server.BaseHTTPRequestHandler):
-        def do_GET(self):
-            body = f"{self.headers['Host']} {self.path}".encode()
-            self.send_response(200)
-            self.send_header("Content-Length", str(len(body)))
-            self.end_headers()
-            self.wfile.write(body)
+    def start(reply):
+        class Handler(http.server.BaseHTTPRequestHandler):
+            def do_GET(self):
+                try:
+                    reply(self)
+                except OSError:
+                    pass  # the client hung up, as intended
 
-        def log_message(self, *a): pass
-    with http.server.HTTPServer(("127.0.0.1", 0), Handler) as server:
+            def log_message(self, *a): pass
+        server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        server.daemon_threads = True
         threading.Thread(target=server.serve_forever, daemon=True).start()
-        host = f"pinned.invalid:{server.server_port}"
-        r = fetcher._open(fetcher.urllib3.util.parse_url(f"http://{host}/a?b=1"), "127.0.0.1")
-        assert r.data.decode() == f"{host} /a?b=1"
+        servers.append(server)
+        return fetcher.urllib3.util.parse_url(f"http://pinned.invalid:{server.server_port}/a?b=1")
+    yield start
+    for server in servers:
         server.shutdown()
+        server.socket.close()
+
+
+def test_connects_to_the_checked_address(serve):
+    def echo(h):
+        h.send_response(200)
+        h.end_headers()
+        h.wfile.write(f"{h.headers['Host']} {h.path}".encode())
+    url = serve(echo)
+    status, body, _ = fetcher._exchange(url, "127.0.0.1")
+    assert (status, body.decode()) == (200, f"{url.netloc} /a?b=1")
+
+
+@pytest.mark.parametrize("start", [b"HTTP/1.1 200 OK\r\nX-Slow: ", b"HTTP/1.1 200 OK\r\n\r\n",
+                                   b"HTTP/1.1 200 OK\r\nContent-Length: 9999\r\n\r\n"])
+def test_dripping_server_is_cut_off(serve, monkeypatch, start):
+    """Bytes arrive faster than any socket timeout, in the headers or the body."""
+    monkeypatch.setattr(fetcher, "DEADLINE_SECONDS", 0.5)
+
+    def drip(h):
+        h.wfile.write(start)
+        for _ in range(100):
+            h.wfile.write(b"x")
+            time.sleep(0.05)
+    began = time.monotonic()
+    with pytest.raises(fetcher.FetchError) as e:
+        fetcher._exchange(serve(drip), "127.0.0.1")
+    assert e.value.code == "too_slow" and time.monotonic() - began < 2
 
 
 def test_robots_is_obeyed(web):

@@ -4,18 +4,22 @@ Identifies itself honestly, obeys robots.txt for web pages, refuses internal
 addresses on every redirect hop, caps size and time, and treats a refusal as
 final: there is no fallback that tries to get around one.
 """
+import http.client
 import ipaddress
 import socket
 import threading
 import time
+from collections.abc import Mapping
 from urllib.parse import urljoin, urlparse
 from urllib.robotparser import RobotFileParser
 
 import certifi
 import urllib3
+from urllib3.connection import HTTPConnection, HTTPSConnection
 
 USER_AGENT = "GlobalStartupRadar/1.0 (personal job research; low volume)"
 MAX_BYTES = 15_000_000
+DEADLINE_SECONDS = 60
 MIN_INTERVAL_SECONDS = 5
 _last_request: dict[str, float] = {}
 _lock = threading.Lock()
@@ -55,17 +59,57 @@ def check_public(url: str) -> tuple[urllib3.util.Url, str]:
     return parts, str(min(addresses, key=lambda ip: ip.version))  # IPv4 first
 
 
-def _open(parts: urllib3.util.Url, ip: str) -> urllib3.BaseHTTPResponse:
-    """GET from that IP, with the hostname kept for Host, SNI and the certificate. Ignores proxies."""
-    timeout = urllib3.Timeout(connect=10, read=30)
+def _open(parts: urllib3.util.Url, ip: str):
+    """Connect to that IP, with the hostname kept for SNI and the certificate. Ignores proxies."""
     if parts.scheme == "https":
         host = parts.host.strip("[]")
-        pool = urllib3.HTTPSConnectionPool(ip, parts.port or 443, timeout=timeout, cert_reqs="CERT_REQUIRED",
-                                           ca_certs=certifi.where(), server_hostname=host, assert_hostname=host)
+        conn = HTTPSConnection(ip, parts.port or 443, timeout=10, cert_reqs="CERT_REQUIRED",
+                               ca_certs=certifi.where(), server_hostname=host, assert_hostname=host)
     else:
-        pool = urllib3.HTTPConnectionPool(ip, parts.port or 80, timeout=timeout)
-    return pool.urlopen("GET", parts.request_uri, redirect=False, retries=False, preload_content=False,
-                        headers={"Host": parts.netloc, "User-Agent": USER_AGENT, "Accept-Encoding": "gzip"})
+        conn = HTTPConnection(ip, parts.port or 80, timeout=10)
+    conn.connect()
+    return conn
+
+
+def _exchange(parts: urllib3.util.Url, ip: str) -> tuple[int, bytes, Mapping]:
+    """One GET. The whole exchange, headers included, must finish by the deadline.
+
+    A socket timeout restarts with every byte, so a server that drips data can
+    outlast it. The watchdog shuts the socket instead, which wakes any read.
+    """
+    conn = _open(parts, ip)
+    expired = threading.Event()
+
+    def cut(sock=conn.sock):
+        expired.set()
+        try:
+            sock.shutdown(socket.SHUT_RDWR)
+        except OSError:
+            pass
+    watchdog = threading.Timer(DEADLINE_SECONDS, cut)
+    watchdog.daemon = True
+    watchdog.start()
+    try:
+        conn.request("GET", parts.request_uri, preload_content=False, headers={
+            "Host": parts.netloc, "User-Agent": USER_AGENT, "Accept-Encoding": "gzip"})
+        r = conn.getresponse()
+        body = b""
+        if not r.headers.get("Location"):
+            for chunk in r.stream(65536, decode_content=True):
+                body += chunk
+                if len(body) > MAX_BYTES:
+                    raise FetchError("too_large", "The response was too large.")
+        # A cut connection can look like a normal end of data, so ask the watchdog.
+        if expired.is_set():
+            raise FetchError("too_slow", "The site took too long to answer.", retryable=True)
+        return r.status, body, r.headers
+    except (urllib3.exceptions.HTTPError, http.client.HTTPException, OSError, AttributeError, ValueError):
+        if expired.is_set():
+            raise FetchError("too_slow", "The site took too long to answer.", retryable=True)
+        raise
+    finally:
+        watchdog.cancel()
+        conn.close()
 
 
 def _wait_turn(host: str) -> None:
@@ -76,33 +120,24 @@ def _wait_turn(host: str) -> None:
     time.sleep(at - now)
 
 
-def _get(url: str, max_redirects: int = 3) -> tuple[int, bytes, str, dict]:
+def _get(url: str, max_redirects: int = 3) -> tuple[int, bytes, str, Mapping]:
     """GET with every hop checked. Returns (status, body, final_url, headers)."""
     for _ in range(max_redirects + 1):
         parts, ip = check_public(url)
         _wait_turn(parts.host)
         try:
-            r = _open(parts, ip)
-            try:
-                location = r.headers.get("Location")
-                if r.status in (301, 302, 303, 307, 308) and location:
-                    url = urljoin(url, location)
-                    continue
-                body = b""
-                deadline = time.monotonic() + 60
-                for chunk in r.stream(65536, decode_content=True):
-                    body += chunk
-                    if len(body) > MAX_BYTES or time.monotonic() > deadline:
-                        raise FetchError("too_large", "The response was too large or too slow.")
-                return r.status, body, url, dict(r.headers)
-            finally:
-                r.close()
-        except urllib3.exceptions.HTTPError as exc:
+            status, body, headers = _exchange(parts, ip)
+        except (urllib3.exceptions.HTTPError, http.client.HTTPException, OSError) as exc:
             raise FetchError("network", f"Request failed ({type(exc).__name__}).", retryable=True)
+        location = headers.get("Location")
+        if status in (301, 302, 303, 307, 308) and location:
+            url = urljoin(url, location)
+            continue
+        return status, body, url, headers
     raise FetchError("redirects", "Too many redirects.")
 
 
-def _raise_for_status(status: int, headers: dict) -> None:
+def _raise_for_status(status: int, headers: Mapping) -> None:
     if status in (401, 403):
         raise FetchError("denied", f"The site refused access (HTTP {status}).", denied=True)
     if status == 404:

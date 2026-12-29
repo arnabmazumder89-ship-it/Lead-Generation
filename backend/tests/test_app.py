@@ -1,5 +1,6 @@
 """The vertical slice through the API and Postgres, plus the queue."""
 import json
+from concurrent.futures import ThreadPoolExecutor
 from datetime import timedelta
 from pathlib import Path
 
@@ -53,11 +54,18 @@ def test_auth_and_csrf(anon):
     creds = {"email": "owner@example.com", "password": "correct horse battery"}
     assert anon.post(f"{API}/auth/login", json=creds, headers={"X-Radar": ""}).status_code == 403
     try:
-        for _ in range(auth.MAX_FAILURES):
-            assert anon.post(f"{API}/auth/login", json={**creds, "password": "wrong"}).status_code == 401
+        # In parallel: no more than the limit may reach the password check.
+        with ThreadPoolExecutor(12) as pool:
+            tries = pool.map(lambda _: anon.post(f"{API}/auth/login", json={**creds, "password": "wrong"}).status_code, range(12))
+        assert sorted(tries) == [401] * auth.MAX_FAILURES + [429] * (12 - auth.MAX_FAILURES)
         assert anon.post(f"{API}/auth/login", json=creds).status_code == 429
+        # Another address is not locked out by this one.
+        [mine] = auth._attempts
+        auth._attempts["10.9.9.9"] = auth._attempts.pop(mine)
+        assert anon.post(f"{API}/auth/login", json=creds).status_code == 200
+        anon.cookies.clear()
     finally:
-        auth._failures.clear()
+        auth._attempts.clear()
     r = anon.post(f"{API}/auth/login", json=creds)
     assert "HttpOnly" in r.headers["set-cookie"] and "SameSite=strict" in r.headers["set-cookie"]
     assert anon.get(f"{API}/auth/me").json() == {"email": "owner@example.com"}
