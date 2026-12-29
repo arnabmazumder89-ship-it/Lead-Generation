@@ -216,6 +216,19 @@ class Prospect(Base):
     kind = Column(String)  # set when the link is a job board we can read
     board = Column(String)
     status = Column(String, nullable=False, default="new", index=True)  # new|added|dismissed
+    posted_at = ts()  # when the post was written, if known
+    created_at = ts(False, utcnow)
+
+
+class SavedSearch(Base):
+    """A Hacker News search the worker repeats every day."""
+    __tablename__ = "saved_searches"
+    id = pk()
+    query = Column(String, unique=True, nullable=False)
+    next_run_at = ts(False, utcnow)
+    last_run_at = ts()  # empty while waiting for its first or a requested run
+    added = Column(Integer, nullable=False, default=0)  # new links in the last run
+    error = Column(String)
     created_at = ts(False, utcnow)
 
 

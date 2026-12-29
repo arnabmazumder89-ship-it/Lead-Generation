@@ -1,9 +1,10 @@
 import uuid
-from typing import Literal, Optional
+from typing import Annotated, Literal, Optional
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field, HttpUrl
-from sqlalchemy import select
+from sqlalchemy import delete, func, select, update
+from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, joinedload
 
@@ -12,11 +13,12 @@ from ..core.dependencies import current_user
 from ..core.time_utils import utcnow
 from ..database.session import get_db
 from ..core.dependencies import current_profile
-from ..models import Opportunity, Profile, Prospect, Run, Source
+from ..models import Opportunity, Profile, Prospect, Run, SavedSearch, Source
 from ..services import adapters, demo, fetcher, prospects, radar
 
 router = APIRouter(tags=["discovery"], dependencies=[Depends(current_user)])
 ACTIVE = ("queued", "leased", "retry_wait")
+MAX_SAVED_SEARCHES = 20
 
 
 class SourceIn(BaseModel):
@@ -101,12 +103,9 @@ def discover(db: Session = Depends(get_db)):
     """Queue one run per enabled source that is not already queued."""
     if not settings.DISCOVERY_ENABLED:
         raise HTTPException(409, "Discovery is off. Set DISCOVERY_ENABLED=true in backend/.env and restart.")
-    sources = db.scalars(select(Source).where(
-        Source.enabled, Source.kind.in_(adapters.ENDPOINTS),
-        ~select(Run.id).where(Run.source_id == Source.id, Run.status.in_(ACTIVE)).exists()).with_for_update()).all()
-    db.add_all(Run(source_id=s.id) for s in sources)
+    queued = radar.queue_runs(db)
     db.commit()
-    return {"queued": len(sources)}
+    return {"queued": queued}
 
 
 @router.get("/runs")
@@ -157,6 +156,10 @@ class SearchIn(BaseModel):
     provider: Literal["hackernews", "web"] = "hackernews"
 
 
+class SavedSearchesIn(BaseModel):
+    queries: list[Annotated[str, Field(min_length=2, max_length=200)]] = Field(min_length=1, max_length=MAX_SAVED_SEARCHES)
+
+
 class CsvIn(BaseModel):
     text: str = Field(min_length=1, max_length=2_000_000)
 
@@ -167,13 +170,15 @@ class ProspectUpdate(BaseModel):
 
 @router.get("/prospects")
 def list_prospects(profile: Profile = Depends(current_profile), db: Session = Depends(get_db)):
-    rows = db.scalars(select(Prospect).where(Prospect.status == "new")
-                      .order_by(Prospect.kind.is_(None), Prospect.created_at.desc(), Prospect.id).limit(200)).all()
+    total, items = prospects.review_list(db, profile)
+    daily = db.scalars(select(SavedSearch).order_by(SavedSearch.created_at, SavedSearch.id)).all()
     return {
         "problems": {p: prospects.search_problem(p) for p in ("hackernews", "web")},
         "suggestions": prospects.suggest_queries([c.skill for c in radar.confirmed_claims(db, profile)]),
-        "items": [{"id": p.id, "url": p.url, "title": p.title, "company_name": p.company_name, "snippet": p.snippet,
-                   "origin": p.origin, "location": prospects.heading_location(p.title) if p.origin == "Hacker News" else "", "kind": p.kind, "board": p.board} for p in rows],
+        "total": total,
+        "items": items,
+        "daily": [{"id": d.id, "query": d.query, "last_run_at": d.last_run_at, "added": d.added, "error": d.error}
+                  for d in daily],
     }
 
 
@@ -195,6 +200,35 @@ def search(data: SearchIn, db: Session = Depends(get_db)):
         raise HTTPException(409, str(exc))
     db.commit()
     return result
+
+
+@router.post("/saved-searches", status_code=201)
+def save_searches(data: SavedSearchesIn, db: Session = Depends(get_db)):
+    """Repeat these every day. The worker runs new ones straight away."""
+    for query in data.queries:
+        db.execute(insert(SavedSearch).values(query=" ".join(query.lower().split()))
+                   .on_conflict_do_nothing(index_elements=["query"]))
+    if db.scalar(select(func.count(SavedSearch.id))) > MAX_SAVED_SEARCHES:
+        db.rollback()
+        raise HTTPException(409, f"Keep at most {MAX_SAVED_SEARCHES} daily searches. Remove one first.")
+    db.commit()
+    return {"ok": True}
+
+
+@router.post("/saved-searches/run", status_code=202)
+def run_saved_searches(db: Session = Depends(get_db)):
+    if problem := prospects.search_problem("hackernews"):
+        raise HTTPException(409, problem)
+    db.execute(update(SavedSearch).values(next_run_at=utcnow(), last_run_at=None))
+    db.commit()
+    return {"ok": True}
+
+
+@router.delete("/saved-searches/{search_id}")
+def remove_saved_search(search_id: uuid.UUID, db: Session = Depends(get_db)):
+    db.execute(delete(SavedSearch).where(SavedSearch.id == search_id))
+    db.commit()
+    return {"ok": True}
 
 
 @router.post("/imports/csv")

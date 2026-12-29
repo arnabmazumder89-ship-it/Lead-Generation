@@ -42,6 +42,8 @@ def test_geography(expected, text, kw):
 @pytest.mark.parametrize("expected,fit,text,kind", [
     ("compatible", 1.0, "5-10 hours per week", "Contract"),
     ("compatible", 1.0, "Part-time, 8 hrs a week", ""),
+    ("compatible", 1.0, "REMOTE | Contract, hourly, 10-20 h/week", ""),
+    ("incompatible", 0.0, "A paid contract, 20-30+ hours/week", "Contract"),
     ("unknown", 0.5, "Scope to be agreed", "Contract"),
     ("unknown", 0.5, "Freelance help wanted", ""),
     ("unknown", 0.0, "A great job", ""),

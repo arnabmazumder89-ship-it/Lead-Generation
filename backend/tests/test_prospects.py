@@ -1,8 +1,14 @@
 """CSV import and search."""
 import json
+from datetime import timedelta
 
 import pytest
 
+from sqlalchemy import update
+
+from app import worker
+from app.core.time_utils import utcnow
+from app.models import Run
 from app.services import adapters, fetcher, prospects
 from test_app import API, confirm_all, ok
 
@@ -16,6 +22,8 @@ from test_app import API, confirm_all, ok
     ("https://jobs.lever.co/", None),
     ("https://jobs.lever.co.evil.example/acme", None),
     ("https://acme.com/jobs", None),
+    ("javascript://jobs.lever.co/acme/%0aalert(1)", None),
+    ("https://[bad/acme", None),
 ])
 def test_detect_board(url, expected):
     assert adapters.detect_board(url) == expected
@@ -98,21 +106,34 @@ def test_hacker_news_search(client, monkeypatch):
     def fetch(url):
         assert url.startswith("https://hn.algolia.com/api/v1/")
         if "search_by_date" in url:
-            hits = [{"objectID": "9", "title": "Ask HN: Who wants to be hired? (May)"}, {"objectID": "7", "title": "Ask HN: Who is hiring? (May)"}]
+            hits = [{"objectID": "9", "title": "Ask HN: Who wants to be hired? (May)"}, {"objectID": "7", "title": "Ask HN: Who is hiring? (May)"},
+                    {"objectID": "6", "title": "Ask HN: Who is hiring? (April)"}]
         else:
-            assert "story_7" in url
-            post = lambda i, text, parent=7: {"objectID": str(i), "parent_id": parent, "comment_text": text}
+            assert "story_7%2Cstory_6" in url
+            post = lambda i, text, parent=7: {"objectID": str(i), "parent_id": parent, "comment_text": text, "created_at_i": 1_700_000_000 - i}
             hits = [
                 post(1, "Acme | React Dev | Remote worldwide | Contract<p>We hire contractors worldwide, 5-10 hrs&#x2F;week. React."),
                 post(2, 'Beta | Dev<p><a href="https:&#x2F;&#x2F;jobs.lever.co&#x2F;beta&#x2F;1">apply</a>'),
                 post(3, "APPLICATIONS CLOSED<p>Gamma | Dev"),
                 post(4, "Is this remote?", parent=1),
-                post(5, "SEEKING WORK | React | Remote")]
+                post(5, "SEEKING WORK | React | Remote"),
+                post(10, "SEEKING FREELANCE - Egypt"),
+                post(8, "ACME | React Dev | Remote worldwide | Contract<p>Last month's copy.", parent=6),
+                post(9, "Delta | React Dev | Remote (US only)", parent=6),
+                post(6, 'Evil | Dev<p><a href="javascript://jobs.lever.co/evil/%0aalert(1)">apply</a>')]
         return json.dumps({"hits": hits}).encode()
     monkeypatch.setattr(fetcher, "fetch_api", fetch)
     result = ok(client.post(f"{API}/searches", json={"query": "react"}))
-    assert (result["found"], result["added"]) == (4, 2)
-    board, post = ok(client.get(f"{API}/prospects"))["items"]
+    assert (result["found"], result["added"]) == (8, 4)
+    items = ok(client.get(f"{API}/prospects"))["items"]
+    assert all(i["url"].startswith("https://") for i in items)
+    assert (items[0]["company_name"], items[0]["geography"], items[0]["engagement"]) == ("Acme", "confirmed_worldwide", "compatible")
+    assert (items[-1]["company_name"], items[-1]["geography"]) == ("Delta", "restricted")  # sinks, but is not hidden
+    ok(client.patch(f"{API}/prospects/{items[-1]['id']}", json={"status": "dismissed"}))
+    [evil] = [i for i in items if i["company_name"] == "Evil"]
+    assert (evil["kind"], evil["url"]) == (None, "https://news.ycombinator.com/item?id=6")
+    ok(client.patch(f"{API}/prospects/{evil['id']}", json={"status": "dismissed"}))
+    post, board = ok(client.get(f"{API}/prospects"))["items"]
     assert (board["company_name"], board["kind"], board["board"]) == ("Beta", "lever", "beta")
     assert (post["company_name"], post["url"]) == ("Acme", "https://news.ycombinator.com/item?id=1")
     # The post's own text becomes the job, marked unverified.
@@ -121,6 +142,54 @@ def test_hacker_news_search(client, monkeypatch):
     detail = ok(client.get(f"{API}/opportunities/{job}"))
     assert (detail["geography"], detail["engagement"], detail["trust_level"]) == ("confirmed_worldwide", "compatible", "owner_supplied")
     assert len(ok(client.get(f"{API}/prospects"))["items"]) == 1
+
+
+def test_only_web_links_are_queued(db):
+    for url in ("javascript:alert(1)", "javascript://jobs.lever.co/a", "data:text/html,x", "nope"):
+        assert prospects.add(db, url, "x", "test") is False
+
+
+def test_daily_searches(client, monkeypatch):
+    calls = []
+
+    def fake(db, provider, query):
+        calls.append(query)
+        if query == "bad":
+            raise prospects.SearchError("Hacker News is down")
+        return {"added": 2}
+    monkeypatch.setattr(prospects, "search", fake)
+    ok(client.post(f"{API}/saved-searches", json={"queries": ["React  Contract", "react contract", "bad"]}), 201)
+    monkeypatch.setattr(worker.settings, "DISCOVERY_ENABLED", False)
+    assert not worker.run_daily() and not calls  # nothing goes out while discovery is off
+    monkeypatch.setattr(worker.settings, "DISCOVERY_ENABLED", True)
+    assert worker.run_daily() and worker.run_daily()
+    assert not worker.run_daily()  # not again today
+    assert sorted(calls) == ["bad", "react contract"]
+    daily = {d["query"]: d for d in ok(client.get(f"{API}/prospects"))["daily"]}
+    assert daily["react contract"]["added"] == 2 and daily["react contract"]["last_run_at"]
+    assert daily["bad"]["error"] == "Hacker News is down"
+    ok(client.delete(f"{API}/saved-searches/{daily['bad']['id']}"))
+    ok(client.post(f"{API}/saved-searches/run"), 202)
+    assert worker.run_daily() and not worker.run_daily()
+    assert client.post(f"{API}/saved-searches", json={"queries": [f"q{i}" for i in range(20)]}).status_code == 409
+    assert len(ok(client.get(f"{API}/prospects"))["daily"]) == 1
+
+
+def test_boards_are_read_daily(client, db):
+    source = ok(client.post(f"{API}/sources", json={"company_name": "Acme", "kind": "lever", "board": "acme"}), 201)
+    count = lambda: len(ok(client.get(f"{API}/runs")))
+    worker.run_daily()
+    assert count() == 0  # off until its terms are reviewed
+    ok(client.patch(f"{API}/sources/{source['id']}", json={"enabled": True, "terms_reviewed": True}))
+    worker.run_daily()
+    db.execute(update(Run).values(status="failed"))
+    db.commit()
+    worker.run_daily()
+    assert count() == 1  # already tried today
+    db.execute(update(Run).values(created_at=utcnow() - timedelta(hours=25)))
+    db.commit()
+    worker.run_daily()
+    assert count() == 2
 
 
 def test_heading_location():

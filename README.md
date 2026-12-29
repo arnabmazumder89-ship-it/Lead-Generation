@@ -37,8 +37,8 @@ and can never be exported.
 1. **Profile.** Paste your CV. The app lists the skills it literally names, and
    you confirm or reject each one. Only confirmed skills are ever used.
 2. **Discover.** Search Hacker News hiring posts or the web, import a CSV, or add a company's Greenhouse,
-   Lever or Ashby board or a single job yourself. Search results are only links
-   to review; nothing is read or scored until you add it. Boards stay off until you confirm you have checked the source's terms.
+   Lever or Ashby board or a single job yourself. Results are only links
+   to review, best matches first; nothing is scored until you add it. Boards stay off until you confirm you have checked the source's terms.
 3. **Opportunities.** Fixed rules decide whether the job is open to India and
    fits your hours, quoting the words they relied on. If the posting does not
    say, the answer is "unknown". Restrictions always win over "remote".
@@ -68,8 +68,13 @@ and is not legal advice.
 
 ## Search
 
-**Hacker News** searches the current "Who is hiring?" thread through its public
-API. It needs only `DISCOVERY_ENABLED=true`.
+**Hacker News** searches the last three "Who is hiring?" threads through its
+public API. It needs only `DISCOVERY_ENABLED=true`. The fixed rules sort the
+posts, so ones that rule you out go to the bottom. Older posts may be filled.
+
+**Daily searches** repeat on Hacker News once a day while the backend is running.
+Job boards you turned on are read daily as well. To stop one, remove the search
+or turn the board off.
 
 ### Web search
 
@@ -113,7 +118,7 @@ writes, then `python setup_database.py`.
 | Spec phase | State |
 |---|---|
 | 0 Foundation | Login, migrations, tests. No CI or full container setup |
-| 1 Discovery | Greenhouse, Lever, Ashby, single jobs, durable queue. Hacker News, web search, CSV import. No scheduled runs |
+| 1 Discovery | Greenhouse, Lever, Ashby, single jobs, durable queue. Hacker News, web search, CSV import, daily runs while the app is open |
 | 2 Matching | CV skills, eligibility, evidence, score. Rules only; no model extraction or embeddings |
 | 3 CRM and drafts | Clearance, versioned drafts, gated export. No contacts, company pages or dark theme |
 | 4 Delivery | Not built |

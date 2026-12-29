@@ -1,21 +1,27 @@
 import React, { useState } from "react";
 import { api, Prospect, useApi, useChange } from "../lib/api";
 import { Button } from "./Button";
-import { Badge, ErrorNote, Field, Panel } from "./ui";
+import { Badge, ErrorNote, Field, formatDate, Panel } from "./ui";
 
 interface Import { boards: number; jobs: number; links: number; duplicates: number; errors: { line: number; message: string }[] }
 interface Found { found: number; added: number; failed_engines: string[]; where: string }
 type Provider = "hackernews" | "web";
+interface Daily { id: string; query: string; last_run_at: string | null; added: number; error: string | null }
+interface Leads { problems: Record<Provider, string | null>; suggestions: Record<Provider, string[]>; total: number; items: Prospect[]; daily: Daily[] }
 
 const TEMPLATE = "data:text/csv;charset=utf-8," + encodeURIComponent("company,url,website,title,location,employment_type,description\n");
 
 /** Search and CSV import, plus the list of links they bring in. */
 export const FindPanel: React.FC<{ onPick: (p: Prospect) => void }> = ({ onPick }) => {
-  const { data, error, refetch } = useApi<{ problems: Record<Provider, string | null>; suggestions: Record<Provider, string[]>; items: Prospect[] }>("/prospects");
+  const { data, error, refetch } = useApi<Leads>("/prospects",
+    (d) => (d && !d.problems.hackernews && d.daily.some((s) => !s.last_run_at) ? 3000 : false));
   const [query, setQuery] = useState("");
   const [provider, setProvider] = useState<Provider>("hackernews");
   const [fileError, setFileError] = useState("");
   const search = useChange((q: string) => api<Found>("/searches", "POST", { query: q, provider }));
+  const save = useChange((queries: string[]) => api("/saved-searches", "POST", { queries }));
+  const runDaily = useChange(() => api("/saved-searches/run", "POST"));
+  const forget = useChange((id: string) => api(`/saved-searches/${id}`, "DELETE"));
   const upload = useChange((text: string) => api<Import>("/imports/csv", "POST", { text }));
   const dismiss = useChange((id: string) => api(`/prospects/${id}`, "PATCH", { status: "dismissed" }));
 
@@ -39,7 +45,7 @@ export const FindPanel: React.FC<{ onPick: (p: Prospect) => void }> = ({ onPick 
           <div className="mb-3">
             <Field label="Where">
               <select className="field-input" value={provider} onChange={(e) => { setProvider(e.target.value as Provider); search.reset(); }}>
-                <option value="hackernews">Hacker News, this month's hiring thread</option>
+                <option value="hackernews">Hacker News, last three months of hiring posts</option>
                 <option value="web">The web, through your SearXNG</option>
               </select>
             </Field>
@@ -60,10 +66,40 @@ export const FindPanel: React.FC<{ onPick: (p: Prospect) => void }> = ({ onPick 
               </li>
             ))}
           </ul>
+          {provider === "hackernews" && !!data && (
+            <div className="mt-3 flex flex-wrap gap-2">
+              <Button variant="secondary" disabled={save.isPending} onClick={() => save.mutate(data.suggestions.hackernews)}>Search all of these daily</Button>
+              {query.trim().length > 1 && (
+                <Button variant="ghost" disabled={save.isPending} onClick={() => save.mutate([query])}>Search “{query.trim().slice(0, 30)}” daily</Button>
+              )}
+            </div>
+          )}
           <p role="status" className="mt-3 text-sm text-ink-soft">
             {search.data && !search.isPending &&
               `${search.data.found} results from ${search.data.where}, ${search.data.added} new.${search.data.failed_engines.length ? ` No answer from ${search.data.failed_engines.join(", ")}.` : ""}`}
           </p>
+        </Panel>
+
+        <div className="grid min-w-0 gap-6">
+        <Panel title="Daily searches" aside={!!data?.daily.length && <Button variant="ghost" disabled={!!data.problems.hackernews || runDaily.isPending} onClick={() => runDaily.mutate()}>Run now</Button>}>
+          <p className="mb-3 text-sm text-ink-soft">
+            Repeated once a day on Hacker News while the app is running. Job boards you turned on are read daily too.
+          </p>
+          <ErrorNote error={save.error ?? runDaily.error ?? forget.error} />
+          {data?.daily.length === 0 && <p className="text-sm text-ink-soft">None yet. Use “Search all of these daily” to start.</p>}
+          <ul className="divide-y divide-line">
+            {data?.daily.map((d) => (
+              <li key={d.id} className="flex items-center justify-between gap-3 py-1.5 text-sm">
+                <div className="min-w-0">
+                  <p className="break-words font-semibold text-ink">{d.query}</p>
+                  <p className={d.error ? "text-red-800" : "text-ink-soft"}>
+                    {!d.last_run_at ? "Waiting to run" : d.error ?? `${d.added} new, ${formatDate(d.last_run_at)}`}
+                  </p>
+                </div>
+                <Button variant="ghost" disabled={forget.isPending} onClick={() => forget.mutate(d.id)}>Remove<span className="sr-only"> {d.query}</span></Button>
+              </li>
+            ))}
+          </ul>
         </Panel>
 
         <Panel title="Import a CSV" aside={<a href={TEMPLATE} download="startup-radar.csv" className="text-sm font-semibold text-signal underline">Download template</a>}>
@@ -89,10 +125,11 @@ export const FindPanel: React.FC<{ onPick: (p: Prospect) => void }> = ({ onPick 
             )}
           </div>
         </Panel>
+        </div>
       </div>
 
       <div className="mb-6">
-        <Panel title="Links to review" aside={!!data?.items.length && <span className="text-sm text-ink-soft">{data.items.length}{data.items.length === 200 && "+"}</span>}>
+        <Panel title="Links to review" aside={!!data?.items.length && <span className="text-sm text-ink-soft">{data.total > data.items.length ? `Best ${data.items.length} of ${data.total}` : data.total}</span>}>
           <ErrorNote error={error ?? dismiss.error} retry={error ? () => refetch() : undefined} />
           {data?.items.length === 0 && <p className="text-sm text-ink-soft">Nothing to review. Links from searches and imports appear here, unverified.</p>}
           <ul className="max-h-[520px] divide-y divide-line overflow-y-auto">
@@ -102,7 +139,12 @@ export const FindPanel: React.FC<{ onPick: (p: Prospect) => void }> = ({ onPick 
                   <a href={p.url} target="_blank" rel="noreferrer" className="break-words font-semibold text-ink underline decoration-line underline-offset-4 hover:decoration-signal">{p.title}</a>
                   <p className="mt-0.5 line-clamp-3 break-words text-sm text-ink-soft">{p.snippet || p.company_name}</p>
                   <p className="mt-1 flex flex-wrap items-center gap-2 text-xs text-haze">
-                    {p.kind && <Badge tone="good">Job board</Badge>}
+                    {p.kind && <Badge>Job board</Badge>}
+                    {p.geography?.startsWith("confirmed") && <Badge tone="good">Looks open to India</Badge>}
+                    {p.geography === "restricted" && <Badge tone="bad">Probably not open to India</Badge>}
+                    {p.engagement === "compatible" && <Badge tone="good">Looks part-time or contract</Badge>}
+                    {p.engagement === "incompatible" && <Badge tone="bad">Probably too many hours</Badge>}
+                    {p.posted_at && <time dateTime={p.posted_at}>Posted {new Date(p.posted_at).toLocaleDateString(undefined, { dateStyle: "medium" })}</time>}
                     <span className="break-all">{new URL(p.url).hostname}</span>
                   </p>
                 </div>

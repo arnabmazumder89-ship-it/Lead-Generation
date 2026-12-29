@@ -1,16 +1,16 @@
 """Store postings, read evidence out of them, and score them."""
 import hashlib
-from datetime import timedelta
+from datetime import datetime, timedelta
 from typing import Optional
 from urllib.parse import urlparse
 
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
 from ..core.time_utils import utcnow
 from ..models import (AuditEvent, Claim, Clearance, Company, CvVersion, Document, Evidence, Match,
-                      Opportunity, Profile, Source)
-from . import scoring
+                      Opportunity, Profile, Run, Source)
+from . import adapters, scoring
 from .adapters import PARSER_VERSION, Job
 from .eligibility import Finding, JobFacts, assess
 from .skills import find_requirements, find_skills
@@ -171,6 +171,17 @@ def analyse(db: Session, opp: Opportunity, profile: Profile, claims: list[Claim]
     db.add(match)
     db.flush()
     return match
+
+
+def queue_runs(db: Session, not_since: Optional[datetime] = None) -> int:
+    """Queue one run per enabled source that isn't queued already, or that hasn't run since the given time."""
+    waiting = Run.status.in_(("queued", "leased", "retry_wait"))
+    recent = or_(waiting, Run.created_at > not_since) if not_since else waiting
+    sources = db.scalars(select(Source).where(
+        Source.enabled, Source.kind.in_(adapters.ENDPOINTS),
+        ~select(Run.id).where(Run.source_id == Source.id, recent).exists()).with_for_update()).all()
+    db.add_all(Run(source_id=s.id) for s in sources)
+    return len(sources)
 
 
 def rescore(db: Session, where=None) -> int:

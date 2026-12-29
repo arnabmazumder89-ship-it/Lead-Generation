@@ -20,7 +20,7 @@ async def lifespan(app: FastAPI):
     # Never creates tables: the schema belongs to the migrations.
     try:
         with engine.connect() as conn:
-            ready = inspect(conn).has_table("prospects")  # the newest table
+            ready = inspect(conn).has_table("saved_searches")  # the newest table
     except OperationalError as exc:
         raise RuntimeError("Cannot reach Postgres. Start it, then run: python setup_database.py") from exc
     if not ready:

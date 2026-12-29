@@ -1,4 +1,4 @@
-"""Runs queued discovery jobs. The queue is the `runs` table.
+"""Runs queued discovery jobs, and repeats boards and saved searches daily. The queue is the `runs` table.
 
 Claiming uses FOR UPDATE SKIP LOCKED plus a lease, so several workers can run
 safely and a crashed one gets its job picked up again after the lease ends.
@@ -15,7 +15,7 @@ from .core.config import settings
 from .core.time_utils import utcnow
 from .database.session import SessionLocal
 from .models import Opportunity, Run, Source
-from .services import adapters, fetcher, radar
+from .services import adapters, fetcher, prospects, radar
 
 log = logging.getLogger("radar.worker")
 LEASE = timedelta(minutes=10)
@@ -94,6 +94,16 @@ def run_once() -> bool:
         return bool(run)
 
 
+def run_daily() -> bool:
+    """Queue boards not read in the last day, and run one saved search that is due."""
+    if not settings.DISCOVERY_ENABLED:
+        return False
+    with SessionLocal() as db:
+        radar.queue_runs(db, utcnow() - timedelta(days=1))
+        db.commit()
+        return prospects.run_due_search(db)
+
+
 def loop(stop: threading.Event) -> None:
     next_rescore = utcnow()  # freshness fades with time, so scores need a periodic refresh
     while not stop.is_set():
@@ -103,7 +113,8 @@ def loop(stop: threading.Event) -> None:
                     radar.rescore(db)
                     db.commit()
                 next_rescore = utcnow() + RESCORE_EVERY
-            busy = run_once()
+            busy = run_daily()
+            busy = run_once() or busy
         except Exception:
             log.exception("worker error")
             busy = False

@@ -1,7 +1,8 @@
 """Find leads by web search or CSV, and queue them for the owner to review.
 
 A search snippet is never treated as fact: it is shown as a lead and is not
-read for eligibility or scored. Only adding the board or job does that.
+scored. Hacker News posts are complete, so the rules sort them, but nothing is
+hidden or counted as an opportunity until the owner adds it.
 """
 import csv
 import io
@@ -9,22 +10,26 @@ import json
 import re
 import threading
 import time
+from datetime import datetime, timedelta, timezone
 from typing import Optional
 from urllib.parse import urlencode
 
 import requests
 from bs4 import BeautifulSoup
 from pydantic import HttpUrl, TypeAdapter, ValidationError
-from sqlalchemy import select, update
+from sqlalchemy import func, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
 from ..core.config import is_local, settings
-from ..models import Prospect, Source
-from . import adapters, fetcher, radar
+from ..core.time_utils import utcnow
+from ..models import Profile, Prospect, SavedSearch, Source
+from . import adapters, eligibility, fetcher, radar
 
 MAX_ROWS = 500
 HN_API = "https://hn.algolia.com/api/v1"
+HN_ORIGIN = "Hacker News"
+HN_THREADS = 3  # months of "Who is hiring?" to search
 SEARCH_INTERVAL_SECONDS = 5
 _search_lock = threading.Lock()
 _last_search = float("-inf")
@@ -55,8 +60,16 @@ def mark_added(db: Session, key: str) -> None:
     db.execute(update(Prospect).where(Prospect.dedupe_key == key).values(status="added"))
 
 
-def add(db: Session, url: str, title: str, origin: str, company_name: str = "", snippet: str = "") -> bool:
-    """Queue a link once. False if it is already known, including if it was dismissed."""
+def add(db: Session, url: str, title: str, origin: str, company_name: str = "", snippet: str = "",
+        posted_at: Optional[datetime] = None) -> bool:
+    """Queue a link once. False if it is already known, including if it was dismissed.
+
+    Links end up clickable, so this is where anything but http(s) is stopped.
+    """
+    try:
+        url = str(_url.validate_python(url))
+    except ValidationError:
+        return False
     found = adapters.detect_board(url)
     kind, board = found or (None, None)
     known = (Source.kind == kind) & (Source.board.ilike(board.replace("\\", "\\\\").replace("_", r"\_").replace("%", r"\%"))) \
@@ -66,6 +79,7 @@ def add(db: Session, url: str, title: str, origin: str, company_name: str = "", 
     row = db.scalar(insert(Prospect).values(
         dedupe_key=f"{kind}:{board.lower()}" if found else url, url=url, title=title[:300] or url[:300],
         company_name=company_name[:200], snippet=snippet, origin=origin, kind=kind, board=board,
+        posted_at=posted_at,
     ).on_conflict_do_nothing(index_elements=["dedupe_key"]).returning(Prospect.id))
     return row is not None
 
@@ -75,7 +89,8 @@ def add(db: Session, url: str, title: str, origin: str, company_name: str = "", 
 def suggest_queries(skills: list[str]) -> dict[str, list[str]]:
     """Starting points. Only skill names go into a query, never anything personal."""
     top = [s for s in ("React", "RAG", "Python", "n8n", "TypeScript", "Django") if s in skills][:4] or skills[:4]
-    return {"hackernews": [f"{s} contract" for s in top] + ["part-time contract", "remote worldwide"],
+    return {"hackernews": [f"{s} contract" for s in top]
+            + ["part-time", "fractional", "freelance", "remote worldwide", "remote India"],
             "web": [f"{s} contract developer worldwide remote startup" for s in top]
             + ["AI startup contract developer worldwide remote"]}
 
@@ -99,7 +114,7 @@ def heading_location(title: str) -> str:
 
 
 def _hackernews(db: Session, query: str) -> dict:
-    """Search the latest monthly "Who is hiring?" thread through HN's public search API."""
+    """Search the latest monthly "Who is hiring?" threads through HN's public search API."""
     def get(path: str, **params) -> list[dict]:
         try:
             return json.loads(fetcher.fetch_api(f"{HN_API}/{path}?{urlencode(params)}"))["hits"]
@@ -109,25 +124,77 @@ def _hackernews(db: Session, query: str) -> dict:
             raise SearchError("Hacker News search returned data in an unexpected format.")
 
     stories = get("search_by_date", tags="story,author_whoishiring", hitsPerPage=10)
-    thread = next((s for s in stories if "Who is hiring" in (s.get("title") or "")), None)
-    if not thread:
+    threads = [str(int(s["objectID"])) for s in stories if "Who is hiring" in (s.get("title") or "")][:HN_THREADS]
+    if not threads:
         raise SearchError("No recent hiring thread was found on Hacker News.")
-    story = thread["objectID"]
     # Replies are discussion; only top-level comments are job posts.
-    posts = [h for h in get("search", tags=f"comment,story_{story}", query=query, hitsPerPage=50)
-             if str(h.get("parent_id")) == story and h.get("comment_text")]
+    posts = [h for h in get("search", tags=f"comment,({','.join('story_' + t for t in threads)})",
+                             query=query, hitsPerPage=100)
+             if str(h.get("parent_id")) in threads and h.get("comment_text")]
+    posts.sort(key=lambda h: h.get("created_at_i") or 0, reverse=True)
     added = 0
     for post in posts:
         soup = BeautifulSoup(post["comment_text"], "html.parser")
         board = next((a["href"] for a in soup.find_all("a", href=True) if adapters.detect_board(a["href"])), None)
         text = adapters.html_to_text(post["comment_text"])
         # Closed posts, and people looking for work who posted in the wrong thread.
-        if not text or re.match(r"\W*(?:applications? closed|closed|filled|seeking work|location:)", text, re.I):
+        if not text or re.match(r"\W*(?:applications? closed|closed|filled|seeking (?:work|freelance)\b|location:)", text, re.I):
             continue
-        heading = text.split("\n", 1)[0]
+        heading = text.split("\n", 1)[0][:300]
+        # Companies repeat the same post every month. Keep the first one seen, which is the newest.
+        if "|" in heading and db.scalar(select(Prospect.id).where(
+                Prospect.origin == HN_ORIGIN, func.lower(Prospect.title) == heading.lower()).limit(1)):
+            continue
+        posted = post.get("created_at_i")
         added += add(db, board or f"https://news.ycombinator.com/item?id={int(post['objectID'])}", heading,
-                     "Hacker News", heading.split("|")[0].strip() if "|" in heading else "", text[:6000])
-    return {"found": len(posts), "added": added, "failed_engines": [], "where": thread["title"]}
+                     HN_ORIGIN, heading.split("|")[0].strip() if "|" in heading else "", text[:6000],
+                     datetime.fromtimestamp(posted, timezone.utc) if posted else None)
+    return {"found": len(posts), "added": added, "failed_engines": [],
+            "where": f"the last {len(threads)} Hacker News hiring threads"}
+
+
+def review_list(db: Session, profile: Profile, limit: int = 200) -> tuple[int, list[dict]]:
+    """(how many are waiting, the best ones first). Posts that rule the owner out sink; none are hidden."""
+    # ponytail: re-reads every waiting post per request; store the verdict if thousands pile up.
+    items = []
+    for p in db.scalars(select(Prospect).where(Prospect.status == "new")):
+        geography, engagement, fit = None, None, 0.0
+        location = heading_location(p.title) if p.origin == HN_ORIGIN else ""
+        if p.origin == HN_ORIGIN:
+            verdict = eligibility.assess(eligibility.JobFacts(p.title, p.snippet, location),
+                                         profile.max_hours_per_week, profile.full_time_allowed)
+            geography, engagement, fit = verdict.geography, verdict.engagement, verdict.engagement_fit
+        items.append({"id": p.id, "url": p.url, "title": p.title, "company_name": p.company_name, "snippet": p.snippet,
+                      "origin": p.origin, "location": location, "kind": p.kind, "board": p.board,
+                      "posted_at": p.posted_at, "found_at": p.created_at,
+                      "geography": geography, "engagement": engagement, "fit": fit})
+    items.sort(key=lambda i: (
+        i["geography"] == "restricted" or i["engagement"] == "incompatible",
+        -((i["geography"] or "").startswith("confirmed") + i["fit"]),
+        i["kind"] is None,
+        -(i["posted_at"] or i["found_at"]).timestamp()))
+    return len(items), items[:limit]
+
+
+def run_due_search(db: Session) -> bool:
+    """Run one saved search that is due. False if there is none."""
+    now = utcnow()
+    saved = db.scalar(select(SavedSearch).where(SavedSearch.next_run_at <= now)
+                      .order_by(SavedSearch.next_run_at).limit(1).with_for_update(skip_locked=True))
+    if not saved:
+        return False
+    # Moving the time on is the claim. After a failure or a crash, it is tried again in an hour.
+    search_id, query, saved.next_run_at = saved.id, saved.query, now + timedelta(hours=1)
+    db.commit()
+    try:
+        done = {"added": search(db, "hackernews", query)["added"], "error": None, "next_run_at": utcnow() + timedelta(days=1)}
+    except SearchError as exc:
+        db.rollback()
+        done = {"error": str(exc)}
+    # An UPDATE, because the owner may have removed it meanwhile.
+    db.execute(update(SavedSearch).where(SavedSearch.id == search_id).values(last_run_at=utcnow(), **done))
+    db.commit()
+    return True
 
 
 def _query_searxng(query: str) -> dict:

@@ -132,6 +132,9 @@ export interface Prospect {
   origin: string;
   kind: string | null;
   board: string | null;
+  posted_at: string | null;
+  geography: string | null;
+  engagement: string | null;
 }
 
 export interface Run {

@@ -46,7 +46,12 @@ class Job:
 
 def detect_board(url: str) -> Optional[tuple[str, str]]:
     """(kind, board) when a link is on a job board we can read through its API."""
-    parts = urlparse(url)
+    try:
+        parts = urlparse(url)
+    except ValueError:
+        return None
+    if parts.scheme not in ("http", "https"):  # javascript://jobs.lever.co/... has a hostname too
+        return None
     kind = _BOARD_HOSTS.get((parts.hostname or "").lower())
     board = parts.path.strip("/").split("/")[0]
     if kind == "greenhouse" and board == "embed":

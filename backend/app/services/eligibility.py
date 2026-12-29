@@ -62,7 +62,7 @@ _FLEXIBLE = _rx(
     r"|\bcontract\s+(?:role|position|basis|work|opportunity|engagement)\b"
 )
 _HOURS = _rx(
-    r"\b(\d{1,3})(?:\s*(?:-|–|to)\s*(\d{1,3}))?\s*(?:hours?|hrs?)\s*(?:per|/|a|each)\s*week\b"
+    r"\b(\d{1,3})(?:\s*(?:-|–|to)\s*(\d{1,3}))?\s*\+?\s*(?:hours?|hrs?|h)\s*(?:per|/|a|each)\s*(?:week|wk)\b"
 )
 _SAVES = _rx(r"\bsav(?:e|es|ing|ed)\b")
 
