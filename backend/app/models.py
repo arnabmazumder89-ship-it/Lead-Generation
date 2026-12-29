@@ -40,8 +40,6 @@ class Profile(Base):
     display_name = Column(String, nullable=False, default="")
     max_hours_per_week = Column(Integer, nullable=False, default=10)
     full_time_allowed = Column(Boolean, nullable=False, default=False)
-    # The owner's own statement that outside work is approved. Never inferred.
-    outside_work_approved = Column(Boolean, nullable=False, default=False)
 
 
 class CvVersion(Base):
@@ -164,20 +162,6 @@ class Match(Base):
     missing = Column(JSONType, nullable=False)
     scoring_version = Column(String, nullable=False)
     computed_at = ts(False, utcnow)
-
-
-class Clearance(Base):
-    """A manual, dated, revocable decision. Only the owner creates these."""
-    __tablename__ = "clearance_reviews"
-    id = pk()
-    company_id = fk("companies.id")
-    opportunity_id = fk("opportunities.id", nullable=True)  # null = whole company
-    state = Column(String, nullable=False)  # pending|cleared|blocked
-    note = Column(Text, nullable=False, default="")
-    owner_attestation = Column(Boolean, nullable=False, default=False)
-    reviewed_at = ts(False, utcnow)
-    expires_at = ts()
-    revoked_at = ts()
 
 
 class Draft(Base):

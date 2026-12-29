@@ -1,16 +1,15 @@
 import uuid
-from datetime import datetime
 from typing import Literal, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field
 from sqlalchemy import and_, func, or_, select
 from sqlalchemy.orm import Session, joinedload
 
 from ..core.dependencies import current_profile, current_user
 from ..core.time_utils import utcnow
 from ..database.session import get_db
-from ..models import AuditEvent, Clearance, Company, Document, Draft, Evidence, Match, Opportunity, Profile
+from ..models import AuditEvent, Company, Document, Draft, Evidence, Match, Opportunity, Profile
 from ..services import drafting, radar, scoring
 
 router = APIRouter(tags=["opportunities"], dependencies=[Depends(current_user)])
@@ -23,21 +22,6 @@ class StatusUpdate(BaseModel):
 
 class CompanyUpdate(BaseModel):
     do_not_contact: bool
-
-
-class ClearanceIn(BaseModel):
-    state: Literal["pending", "cleared", "blocked"]
-    scope: Literal["company", "opportunity"] = "opportunity"
-    note: str = Field(default="", max_length=1000)
-    owner_attestation: bool = False
-    expires_at: Optional[datetime] = None
-
-    @field_validator("expires_at")
-    @classmethod
-    def aware(cls, value):
-        if value and value.tzinfo is None:
-            raise ValueError("needs a timezone")
-        return value
 
 
 class DraftIn(BaseModel):
@@ -128,9 +112,6 @@ def get_opportunity(opp_id: uuid.UUID, profile: Profile = Depends(current_profil
     doc = db.get(Document, opp.document_id)
     evidence = db.scalars(select(Evidence).where(Evidence.document_id == doc.id)
                           .order_by(Evidence.purpose, Evidence.start_offset)).all()
-    reviews = db.scalars(select(Clearance).where(
-        Clearance.company_id == opp.company_id,
-        or_(Clearance.opportunity_id.is_(None), Clearance.opportunity_id == opp.id)).order_by(Clearance.reviewed_at.desc())).all()
     draft = db.scalar(select(Draft).where(Draft.opportunity_id == opp.id))
     return {
         **row(opp), "company_id": opp.company_id, "do_not_contact": opp.company.do_not_contact,
@@ -140,10 +121,6 @@ def get_opportunity(opp_id: uuid.UUID, profile: Profile = Depends(current_profil
                                 "weights": scoring.WEIGHTS, "requirements": opp.match.requirements,
                                 "missing": opp.match.missing, "version": opp.match.scoring_version},
         "evidence": [{"id": e.id, "purpose": e.purpose, "note": e.note, "excerpt": e.excerpt} for e in evidence],
-        "clearance": radar.clearance_state(db, opp),
-        "clearance_reviews": [{"id": r.id, "state": r.state, "scope": "opportunity" if r.opportunity_id else "company",
-                               "note": r.note, "reviewed_at": r.reviewed_at, "expires_at": r.expires_at,
-                               "revoked_at": r.revoked_at} for r in reviews],
         "draft": draft_view(db, draft, opp, profile),
     }
 
@@ -167,34 +144,6 @@ def set_do_not_contact(company_id: uuid.UUID, data: CompanyUpdate, db: Session =
     radar.audit(db, "company.do_not_contact", company, value=data.do_not_contact)
     db.commit()
     return {"do_not_contact": company.do_not_contact}
-
-
-@router.post("/opportunities/{opp_id}/clearances", status_code=201)
-def add_clearance(opp_id: uuid.UUID, data: ClearanceIn, db: Session = Depends(get_db)):
-    opp = find(db, opp_id)
-    if data.state == "cleared":
-        if not data.owner_attestation:
-            raise HTTPException(422, "Confirm that you have the approval before recording it.")
-        if not data.expires_at or data.expires_at <= utcnow():
-            raise HTTPException(422, "A clearance needs an expiry date in the future.")
-    review = Clearance(company_id=opp.company_id, opportunity_id=opp.id if data.scope == "opportunity" else None,
-                       state=data.state, note=data.note, owner_attestation=data.owner_attestation,
-                       expires_at=data.expires_at)
-    db.add(review)
-    radar.audit(db, "clearance.recorded", review, state=data.state, scope=data.scope)
-    db.commit()
-    return {"clearance": radar.clearance_state(db, opp)}
-
-
-@router.post("/clearances/{review_id}/revoke")
-def revoke_clearance(review_id: uuid.UUID, db: Session = Depends(get_db)):
-    review = db.get(Clearance, review_id)
-    if not review:
-        raise HTTPException(404, "Review not found.")
-    review.revoked_at = review.revoked_at or utcnow()
-    radar.audit(db, "clearance.revoked", review)
-    db.commit()
-    return {"ok": True}
 
 
 # ------------------------------------------------------------------- drafts

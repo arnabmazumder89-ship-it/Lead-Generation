@@ -10,7 +10,7 @@ from app import worker
 from app.core.time_utils import utcnow
 from app.models import Opportunity, Run
 from app.services import adapters, fetcher, prospects
-from test_app import API, PROFILE, codes, confirm_all, make_real, ok
+from test_app import API, PROFILE, codes, confirm_all, ok
 
 
 @pytest.mark.parametrize("url,expected", [
@@ -180,9 +180,7 @@ def test_pitches(client, db, monkeypatch):
     assert "different offer" in detail["draft"]["body"] and "based in India?" in detail["draft"]["body"]
     assert opp in [o["id"] for o in ok(client.get(f"{API}/opportunities"))["items"]]
     assert ok(client.get(f"{API}/prospects"))["pitches"] == []
-    # Hours and an unstated country are what the message asks about. The owner's approvals still block it.
-    assert codes(client, opp) == {"OUTSIDE_WORK", "CLEARANCE"}
-    make_real(client, db, opp)
+    # Hours and an unstated country are what the message asks about, so they do not block it.
     assert codes(client, opp) == set()
     ok(client.post(f"{API}/searches", json={"query": "react"}))
     jobs = ok(client.get(f"{API}/prospects"))["items"]
@@ -192,6 +190,14 @@ def test_pitches(client, db, monkeypatch):
     db.commit()
     assert codes(client, opp) == {"GEOGRAPHY"}
     assert client.post(f"{API}/opportunities/{opp}/draft", json={}).status_code == 409
+
+
+def test_nothing_is_fetched_while_discovery_is_off(client, monkeypatch):
+    monkeypatch.setattr(fetcher.settings, "DISCOVERY_ENABLED", False)
+    monkeypatch.setattr(fetcher.socket, "getaddrinfo", lambda *a, **k: pytest.fail("reached the network"))
+    for fetch in (fetcher.fetch_api, fetcher.fetch_page):
+        with pytest.raises(fetcher.FetchError, match="Internet access is off"):
+            fetch("https://example.com/")
 
 
 def test_daily_searches(client, monkeypatch):

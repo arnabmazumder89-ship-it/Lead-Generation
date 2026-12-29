@@ -8,7 +8,7 @@ from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
 from ..core.time_utils import utcnow
-from ..models import (AuditEvent, Claim, Clearance, Company, CvVersion, Document, Evidence, Match,
+from ..models import (AuditEvent, Claim, Company, CvVersion, Document, Evidence, Match,
                       Opportunity, Profile, Run, Source)
 from . import adapters, scoring
 from .adapters import PARSER_VERSION, Job
@@ -197,20 +197,3 @@ def rescore(db: Session, where=None) -> int:
     for opp in opportunities:
         analyse(db, opp, profile, claims)
     return len(opportunities)
-
-
-# ----------------------------------------------------------------- clearance
-
-def clearance_state(db: Session, opp: Opportunity) -> str:
-    """not_reviewed | pending | cleared | blocked | expired. A block always wins."""
-    reviews = db.scalars(select(Clearance).where(
-        Clearance.company_id == opp.company_id, Clearance.revoked_at.is_(None),
-        (Clearance.opportunity_id.is_(None)) | (Clearance.opportunity_id == opp.id))).all()
-    if any(r.state == "blocked" for r in reviews):
-        return "blocked"
-    cleared = [r for r in reviews if r.state == "cleared"]
-    if any(r.expires_at and r.expires_at > utcnow() for r in cleared):
-        return "cleared"
-    if cleared:
-        return "expired"
-    return "pending" if reviews else "not_reviewed"

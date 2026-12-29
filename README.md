@@ -44,16 +44,12 @@ and can never be exported.
    say, the answer is "unknown". Restrictions always win over "remote".
 4. **Draft.** Write from a template, or with a local Ollama model. Drafts that
    mention a skill you have not confirmed are rejected.
-5. **Export.** The server refuses until every check passes: outside work
-   approved, this company cleared and not expired, country and hours confirmed,
-   posting read from its source within 7 days, and no "do not contact" mark.
+5. **Export.** The server refuses until every check passes: country and
+   hours confirmed, posting read from its source within 7 days, and no "do not contact" mark.
 
 The score is a fixed weighted sum (`backend/app/services/scoring.py`): skills 35,
 country 20, hours 20, seniority 10, source quality 10, freshness 5. It only
-ranks jobs. It never overrides eligibility or clearance.
-
-The app records your clearance decisions. It cannot check your employer's rules
-and is not legal advice.
+ranks jobs. It never overrides eligibility.
 
 ## Settings (`backend/.env`)
 
@@ -127,7 +123,7 @@ writes, then `python setup_database.py`.
 | 0 Foundation | Login, migrations, tests. No CI or full container setup |
 | 1 Discovery | Greenhouse, Lever, Ashby, single jobs, durable queue. Hacker News, web search, CSV import, daily runs while the app is open |
 | 2 Matching | CV skills, eligibility, evidence, score. Rules only; no model extraction or embeddings |
-| 3 CRM and drafts | Clearance, versioned drafts, gated export. No contacts, company pages or dark theme |
+| 3 CRM and drafts | Versioned drafts, gated export. No contacts, company pages or dark theme |
 | 4 Delivery | Not built |
 | 5 Inbox and n8n | Not built |
 | 6 Hardening | Audit log and fetch protection only. No retention, backups or isolated fetcher |

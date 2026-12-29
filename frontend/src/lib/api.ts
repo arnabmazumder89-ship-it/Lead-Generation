@@ -99,16 +99,6 @@ export interface Detail extends Row {
     version: string;
   } | null;
   evidence: { id: string; purpose: string; note: string; excerpt: string }[];
-  clearance: string;
-  clearance_reviews: {
-    id: string;
-    state: string;
-    scope: string;
-    note: string;
-    reviewed_at: string;
-    expires_at: string | null;
-    revoked_at: string | null;
-  }[];
   draft: Draft | null;
 }
 
@@ -155,7 +145,6 @@ export interface Profile {
   display_name: string;
   max_hours_per_week: number;
   full_time_allowed: boolean;
-  outside_work_approved: boolean;
   cv: {
     created_at: string;
     text: string;

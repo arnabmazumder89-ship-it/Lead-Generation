@@ -65,9 +65,6 @@ export const ProfilePage: React.FC = () => {
                   onChange={(e) => setForm({ ...form, max_hours_per_week: Number(e.target.value) })} />
               </Field>
               <Check checked={form.full_time_allowed} onChange={(v) => setForm({ ...form, full_time_allowed: v })}>Include full-time jobs</Check>
-              <Check checked={form.outside_work_approved} onChange={(v) => setForm({ ...form, outside_work_approved: v })}>
-                My employer has approved outside work. Each company still needs its own clearance.
-              </Check>
               <div className="flex items-center gap-3">
                 <Button type="submit" variant="secondary" disabled={save.isPending}>Save preferences</Button>
                 <span role="status" className="text-sm text-haze">{save.isSuccess ? "Saved" : ""}</span>

@@ -17,6 +17,8 @@ import certifi
 import urllib3
 from urllib3.connection import HTTPConnection, HTTPSConnection
 
+from ..core.config import settings
+
 USER_AGENT = "GlobalStartupRadar/1.0 (personal job research; low volume)"
 MAX_BYTES = 15_000_000
 DEADLINE_SECONDS = 60
@@ -43,6 +45,8 @@ def check_public(url: str) -> tuple[urllib3.util.Url, str]:
     Returns the parsed URL and the checked IP. `_open` connects using exactly
     these, so there is no second parse or DNS lookup that could disagree.
     """
+    if not settings.DISCOVERY_ENABLED:  # here, so no caller can forget it
+        raise FetchError("discovery_off", "Internet access is off. Set DISCOVERY_ENABLED=true in backend/.env and restart the backend.")
     if "\\" in url or any(c.isspace() or ord(c) < 32 for c in url):
         raise FetchError("bad_url", "That is not a valid URL.")
     try:

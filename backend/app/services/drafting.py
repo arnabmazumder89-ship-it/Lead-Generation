@@ -15,7 +15,7 @@ from sqlalchemy.orm import Session
 from ..core.config import ollama_problem, settings
 from ..core.time_utils import utcnow
 from ..models import Claim, Document, Draft, DraftRevision, Evidence, Match, Opportunity, Profile
-from .radar import STALE_AFTER, clearance_state, confirmed_claims, sha256
+from .radar import STALE_AFTER, confirmed_claims, sha256
 from .skills import find_skills
 
 PROMPT_VERSION = "draft-1"
@@ -211,14 +211,10 @@ def generate(db: Session, opp: Opportunity, profile: Profile, use_model: bool) -
 
 def export_blockers(db: Session, opp: Opportunity, profile: Profile, revision: Optional[DraftRevision]) -> list[dict]:
     """Every reason this draft may not leave the app. Checked on the server, at export time."""
-    clearance = clearance_state(db, opp)
     # A pitch asks about country and hours itself, so only an explicit restriction stops it.
     geography_ok = ("confirmed_india", "confirmed_worldwide") + (("unknown", "conditional") if opp.is_pitch else ())
     checks = [
         ("DEMO", "This is demo data, not a real job.", opp.company.is_demo),
-        ("OUTSIDE_WORK", "You have not recorded that outside work is approved (Profile page).",
-         not profile.outside_work_approved),
-        ("CLEARANCE", f"Employer clearance for this company is '{clearance.replace('_', ' ')}'.", clearance != "cleared"),
         ("GEOGRAPHY", "The posting does not confirm that someone in India can do this work.",
          opp.geographic_status not in geography_ok),
         ("ENGAGEMENT", "The posting does not confirm a workload within your hours.",

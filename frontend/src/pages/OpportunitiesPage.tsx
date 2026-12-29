@@ -22,7 +22,7 @@ export const OpportunitiesPage: React.FC = () => {
 
   return (
     <>
-      <PageHeader title="Opportunities">Best fit first. The score ranks jobs; it never overrides eligibility or clearance.</PageHeader>
+      <PageHeader title="Opportunities">Best fit first. The score ranks jobs; it never overrides eligibility.</PageHeader>
 
       <div className="panel mb-5 grid items-end gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <Field label="Search">

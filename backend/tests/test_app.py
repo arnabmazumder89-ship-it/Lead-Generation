@@ -11,12 +11,12 @@ from app import worker
 from app.api import auth
 from app.core.time_utils import utcnow
 from app.database.session import SessionLocal
-from app.models import Clearance, Company, Evidence, Document, Opportunity, Run
+from app.models import Company, Evidence, Document, Opportunity, Run
 from app.services import drafting, fetcher
 
 API = "/api/v1"
 CV = (Path(__file__).parents[1] / "fixtures" / "sample_cv.txt").read_text(encoding="utf-8")
-PROFILE = {"display_name": "Sample Person", "max_hours_per_week": 10, "full_time_allowed": False, "outside_work_approved": False}
+PROFILE = {"display_name": "Sample Person", "max_hours_per_week": 10, "full_time_allowed": False}
 
 
 def ok(r, code=200):
@@ -40,9 +40,6 @@ def make_real(client, db, opp_id):
     """Everything an export needs, on an opportunity that is no longer demo data."""
     db.execute(update(Company).values(is_demo=False))
     db.commit()
-    ok(client.put(f"{API}/profile", json={**PROFILE, "outside_work_approved": True}))
-    ok(client.post(f"{API}/opportunities/{opp_id}/clearances", json={
-        "state": "cleared", "owner_attestation": True, "expires_at": (utcnow() + timedelta(days=30)).isoformat()}), 201)
 
 
 def codes(client, opp_id):
@@ -85,7 +82,7 @@ def test_golden_demo_jobs(client, db):
     # must: React, TypeScript, GraphQL, data vis (8/8); nice: Python, LangChain, RAG of 4
     assert detail["match"]["components"]["skill_match"] == round(11 / 12, 4)
     assert detail["match"]["score"] == 97
-    assert detail["clearance"] == "not_reviewed" and detail["is_demo"]
+    assert detail["is_demo"]
     assert ok(client.get(f"{API}/opportunities"))["total"] == 2  # excluded jobs hidden by default
     for e in db.scalars(select(Evidence)):
         assert db.get(Document, e.document_id).text[e.start_offset:e.end_offset] == e.excerpt
@@ -109,7 +106,7 @@ def test_draft_is_blocked_until_every_gate_passes(client, db):
     opp = demo(client)["Northstar"]["id"]
     draft = ok(client.post(f"{API}/opportunities/{opp}/draft", json={}), 201)
     assert "GraphQL" not in draft["body"] and "Sample Person" in draft["body"]
-    assert codes(client, opp) == {"DEMO", "OUTSIDE_WORK", "CLEARANCE"}
+    assert codes(client, opp) == {"DEMO"}
     export = lambda h=draft["content_hash"]: client.post(f"{API}/drafts/{draft['id']}/export", json={"content_hash": h})
     assert export().status_code == 409
 
@@ -130,23 +127,9 @@ def test_draft_is_blocked_until_every_gate_passes(client, db):
     ok(client.patch(f"{API}/companies/{company}", json={"do_not_contact": True}))
     assert codes(client, opp) == {"SUPPRESSED"} and export(fixed["content_hash"]).status_code == 409
     ok(client.patch(f"{API}/companies/{company}", json={"do_not_contact": False}))
-    db.execute(update(Clearance).values(expires_at=utcnow() - timedelta(minutes=1)))
     db.execute(update(Opportunity).values(last_verified_at=utcnow() - timedelta(days=8)))
     db.commit()
-    assert codes(client, opp) == {"CLEARANCE", "STALE"}
-
-
-def test_block_beats_clearance_and_revocation_works(client, db):
-    confirm_all(client)
-    opp = demo(client)["Northstar"]["id"]
-    make_real(client, db, opp)
-    url = f"{API}/opportunities/{opp}/clearances"
-    assert client.post(url, json={"state": "cleared", "owner_attestation": True}).status_code == 422
-    assert client.post(url, json={"state": "cleared", "expires_at": (utcnow() + timedelta(days=1)).isoformat()}).status_code == 422
-    assert ok(client.post(url, json={"state": "blocked", "scope": "company"}), 201)["clearance"] == "blocked"
-    for review in ok(client.get(f"{API}/opportunities/{opp}"))["clearance_reviews"]:
-        ok(client.post(f"{API}/clearances/{review['id']}/revoke"))
-    assert ok(client.get(f"{API}/opportunities/{opp}"))["clearance"] == "not_reviewed"
+    assert codes(client, opp) == {"STALE"}
 
 
 def test_model_drafts_are_checked(client, monkeypatch):

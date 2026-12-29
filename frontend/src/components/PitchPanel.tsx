@@ -41,7 +41,7 @@ export const PitchPanel: React.FC<{ items: Prospect[]; total: number; problem: s
                 </p>
               </div>
               <div className="flex gap-1">
-                <Button variant="secondary" disabled={write.isPending} onClick={() => write.mutate(p.id, { onSuccess: ({ id }) => navigate(`/opportunities/${id}`) })}>
+                <Button variant="secondary" disabled={!!problem || write.isPending} onClick={() => write.mutate(p.id, { onSuccess: ({ id }) => navigate(`/opportunities/${id}`) })}>
                   {write.isPending && write.variables === p.id ? "Writing…" : "Write a pitch"}
                 </Button>
                 <Button variant="ghost" disabled={dismiss.isPending} onClick={() => dismiss.mutate(p.id)}>Dismiss</Button>

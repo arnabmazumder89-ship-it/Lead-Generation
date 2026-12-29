@@ -46,7 +46,7 @@ def db(database):
             if table.name not in ("users", "candidate_profiles"):
                 session.execute(table.delete())
         session.execute(text("UPDATE candidate_profiles SET display_name='', max_hours_per_week=10, "
-                             "full_time_allowed=false, outside_work_approved=false"))
+                             "full_time_allowed=false"))
         session.commit()
 
 

@@ -51,11 +51,6 @@ const LABELS: Record<string, [string, keyof typeof TONES]> = {
   compatible: ["Fits your hours", "good"],
   incompatible: ["Too many hours", "bad"],
   "eng-unknown": ["Hours unknown", "warn"],
-  not_reviewed: ["Not reviewed", "warn"],
-  pending: ["Pending", "warn"],
-  cleared: ["Cleared", "good"],
-  blocked: ["Blocked", "bad"],
-  expired: ["Expired", "bad"],
 };
 
 export const StatusBadge: React.FC<{ value: string; kind?: "geo" | "eng" }> = ({ value, kind }) => {
