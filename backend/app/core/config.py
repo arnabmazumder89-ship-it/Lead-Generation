@@ -33,6 +33,9 @@ class Settings(BaseSettings):
     OLLAMA_MODEL: str = "gemma4:12b"
     OLLAMA_TIMEOUT: int = 300
 
+    # Your own SearXNG, for web search. Empty = web search is off.
+    SEARXNG_URL: str = ""
+
     # Off = nothing is fetched from the internet; demo data and pasted jobs work.
     DISCOVERY_ENABLED: bool = False
     WORKER_ENABLED: bool = True
@@ -59,10 +62,13 @@ def _resolve_database_url(config: Settings) -> None:
 _resolve_database_url(settings)
 
 
+def is_local(url: str) -> bool:
+    return urlparse(url).hostname in {"localhost", "127.0.0.1", "::1", "ollama", "searxng", "host.docker.internal"}
+
+
 def ollama_problem(base_url: str, model: str) -> Optional[str]:
     """Why this model config would send data off the machine, or None if it is local."""
-    host = urlparse(base_url).hostname
-    if host not in {"localhost", "127.0.0.1", "::1", "ollama", "host.docker.internal"}:
+    if not is_local(base_url):
         return "OLLAMA_BASE_URL must point at this machine."
     if model.lower().endswith("cloud"):
         return f"'{model}' runs in Ollama's cloud, not locally. Set OLLAMA_MODEL to a local model."

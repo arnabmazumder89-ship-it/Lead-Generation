@@ -203,6 +203,22 @@ class DraftRevision(Base):
     created_at = ts(False, utcnow)
 
 
+class Prospect(Base):
+    """A lead from a search or a CSV. Unverified: it is only a link until the owner adds it."""
+    __tablename__ = "prospects"
+    id = pk()
+    dedupe_key = Column(String, unique=True, nullable=False)  # kind:board, or the URL
+    url = Column(String, nullable=False)
+    title = Column(String, nullable=False)
+    company_name = Column(String, nullable=False, default="")
+    snippet = Column(Text, nullable=False, default="")
+    origin = Column(String, nullable=False)  # the search query, or "CSV import"
+    kind = Column(String)  # set when the link is a job board we can read
+    board = Column(String)
+    status = Column(String, nullable=False, default="new", index=True)  # new|added|dismissed
+    created_at = ts(False, utcnow)
+
+
 class Run(Base):
     """One fetch of one source. The table doubles as the durable job queue."""
     __tablename__ = "runs"

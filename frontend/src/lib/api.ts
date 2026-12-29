@@ -122,6 +122,18 @@ export interface Source {
   terms_url: string;
 }
 
+export interface Prospect {
+  id: string;
+  url: string;
+  title: string;
+  company_name: string;
+  snippet: string;
+  location: string;
+  origin: string;
+  kind: string | null;
+  board: string | null;
+}
+
 export interface Run {
   id: string;
   company: string;

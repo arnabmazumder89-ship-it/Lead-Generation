@@ -20,11 +20,11 @@ async def lifespan(app: FastAPI):
     # Never creates tables: the schema belongs to the migrations.
     try:
         with engine.connect() as conn:
-            ready = inspect(conn).has_table("candidate_profiles")
+            ready = inspect(conn).has_table("prospects")  # the newest table
     except OperationalError as exc:
         raise RuntimeError("Cannot reach Postgres. Start it, then run: python setup_database.py") from exc
     if not ready:
-        raise RuntimeError(f"Database '{engine.url.database}' has no Radar schema. Run: python setup_database.py")
+        raise RuntimeError(f"Database '{engine.url.database}' is not up to date. Run: python setup_database.py")
 
     stop = threading.Event()
     worker = threading.Thread(target=loop, args=(stop,), daemon=True)

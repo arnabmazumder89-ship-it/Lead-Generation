@@ -21,6 +21,10 @@ USER_AGENT = "GlobalStartupRadar/1.0 (personal job research; low volume)"
 MAX_BYTES = 15_000_000
 DEADLINE_SECONDS = 60
 MIN_INTERVAL_SECONDS = 5
+# Sites whose terms rule out automated reading. Open these yourself and paste the text.
+MANUAL_ONLY = ("linkedin.com", "indeed.com", "glassdoor.com", "wellfound.com", "upwork.com", "contra.com",
+               "peopleperhour.com", "crunchbase.com", "dealroom.co", "f6s.com", "welcometothejungle.com",
+               "workinstartups.com", "producthunt.com", "indiehackers.com", "ycombinator.com")
 _last_request: dict[str, float] = {}
 _lock = threading.Lock()
 
@@ -157,7 +161,14 @@ def fetch_api(url: str) -> bytes:
     return body
 
 
+def is_manual_only(url: str) -> bool:
+    host = urlparse(url).hostname or ""
+    return any(host == site or host.endswith("." + site) for site in MANUAL_ONLY)
+
+
 def _check_robots(url: str) -> None:
+    if is_manual_only(url):
+        raise FetchError("manual_only", f"{urlparse(url).hostname} doesn't allow automated reading.", denied=True)
     status, body, _, _ = _get(urljoin(url, "/robots.txt"))
     if status in (401, 403) or status >= 500:
         raise FetchError("robots", "robots.txt could not be read, so the page was not fetched.", denied=True)

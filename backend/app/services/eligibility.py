@@ -50,6 +50,8 @@ _TIMEZONE = _rx(
     rf"|\bhours?\b{_GAP}{{0,20}}\boverlap\b"
     r"|\b(?-i:CET|EST|PST|GMT|ET|PT|BST)\s+(?:time ?zone|business hours|working hours)\b"
 )
+_LOC_INDIA = _rx(r"\b(?:India|Bangalore|Bengaluru|Mumbai|New Delhi|Hyderabad|Pune|Chennai|Gurgaon|Gurugram|Noida|Kolkata)\b")
+_OFFICE = _rx(r"\bon-?\s?site\b|\bhybrid\b|\bin-?office\b")
 _LOC_WORLD = _rx(r"\b(?:worldwide|anywhere|global(?:ly)?)\b")
 _LOC_ASIA = _rx(r"\b(?:APAC|Asia)\b")
 
@@ -117,8 +119,8 @@ def _geography(job: JobFacts, text: str, out: Verdict) -> None:
     # The structured location field.
     loc, span = job.location, _header_span(text, "Location")
     is_remote = "remote" in f"{job.workplace} {loc}".lower()
-    is_office = re.search(r"on-?\s?site|hybrid|in-?office", job.workplace, re.I)
-    if re.search(r"\bIndia\b", loc, re.I):
+    is_office = _OFFICE.search(job.workplace) or (not is_remote and _OFFICE.search(loc))
+    if _LOC_INDIA.search(loc):
         add(india, "Location includes India", *span)
     elif is_office and loc:
         add(blocked, "On-site or hybrid outside India", *span)

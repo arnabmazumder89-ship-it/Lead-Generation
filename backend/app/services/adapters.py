@@ -5,6 +5,7 @@ import re
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Any, Optional
+from urllib.parse import parse_qs, urlparse
 
 from bs4 import BeautifulSoup
 
@@ -24,6 +25,10 @@ TERMS = {
     "lever_eu": "https://github.com/lever/postings-api",
     "ashby": "https://developers.ashbyhq.com/docs/public-job-posting-api",
 }
+_BOARD_HOSTS = {
+    "boards.greenhouse.io": "greenhouse", "job-boards.greenhouse.io": "greenhouse",
+    "jobs.lever.co": "lever", "jobs.eu.lever.co": "lever_eu", "jobs.ashbyhq.com": "ashby",
+}
 _BLOCKS = ("p", "div", "li", "ul", "ol", "h1", "h2", "h3", "h4", "h5", "h6", "tr", "section", "article")
 
 
@@ -37,6 +42,16 @@ class Job:
     pay_max: Optional[float] = None
     pay_currency: Optional[str] = None
     pay_unit: Optional[str] = None
+
+
+def detect_board(url: str) -> Optional[tuple[str, str]]:
+    """(kind, board) when a link is on a job board we can read through its API."""
+    parts = urlparse(url)
+    kind = _BOARD_HOSTS.get((parts.hostname or "").lower())
+    board = parts.path.strip("/").split("/")[0]
+    if kind == "greenhouse" and board == "embed":
+        board = parse_qs(parts.query).get("for", [""])[0]
+    return (kind, board) if kind and BOARD.match(board) else None
 
 
 def html_to_text(markup: str | bytes) -> str:

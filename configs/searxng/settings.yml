@@ -1,0 +1,19 @@
+# Private search for Startup Radar. The secret comes from SEARXNG_SECRET.
+# Each engine has its own terms. Check them, and remove any you may not use.
+use_default_settings:
+  engines:
+    keep_only: [duckduckgo web, mwmbl]
+engines:
+  - {name: duckduckgo web, disabled: false}
+  - {name: mwmbl, disabled: false}
+general:
+  instance_name: Startup Radar search
+  enable_metrics: false
+server:
+  limiter: false        # only this computer can reach it
+  image_proxy: false
+search:
+  autocomplete: ""
+  formats: [html, json]
+outgoing:
+  request_timeout: 6.0

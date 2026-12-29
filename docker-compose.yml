@@ -1,4 +1,6 @@
-# Postgres for Startup Radar, reachable from this machine only.
+# Services for Startup Radar, reachable from this machine only.
+#   docker compose up -d postgres      database, if you don't run your own
+#   docker compose up -d searxng       private web search (needs SEARXNG_SECRET in .env)
 # Set POSTGRES_HOST_PORT here and POSTGRES_PORT in backend/.env if 5432 is taken.
 services:
   postgres:
@@ -18,6 +20,19 @@ services:
       interval: 5s
       timeout: 5s
       retries: 10
+
+  searxng:
+    image: searxng/searxng:2026.12.29-520f91eae
+    container_name: radar-searxng
+    restart: unless-stopped
+    profiles: [search]
+    environment:
+      # Set this in .env. It starts without one, which is only tolerable because the port is local.
+      SEARXNG_SECRET: ${SEARXNG_SECRET:-}
+    ports:
+      - "127.0.0.1:8888:8080"
+    volumes:
+      - ./configs/searxng/settings.yml:/etc/searxng/settings.yml:ro
 
 volumes:
   radar_data:

@@ -1,0 +1,133 @@
+"""CSV import and search."""
+import json
+
+import pytest
+
+from app.services import adapters, fetcher, prospects
+from test_app import API, confirm_all, ok
+
+
+@pytest.mark.parametrize("url,expected", [
+    ("https://jobs.lever.co/acme/123?x=1", ("lever", "acme")),
+    ("https://jobs.eu.lever.co/acme", ("lever_eu", "acme")),
+    ("https://job-boards.greenhouse.io/acme/jobs/1", ("greenhouse", "acme")),
+    ("https://boards.greenhouse.io/embed/job_board?for=acme", ("greenhouse", "acme")),
+    ("https://jobs.ashbyhq.com/Acme%20Labs/uuid", ("ashby", "Acme%20Labs")),
+    ("https://jobs.lever.co/", None),
+    ("https://jobs.lever.co.evil.example/acme", None),
+    ("https://acme.com/jobs", None),
+])
+def test_detect_board(url, expected):
+    assert adapters.detect_board(url) == expected
+
+
+@pytest.mark.parametrize("url", ["https://www.linkedin.com/jobs/1", "https://uk.indeed.com/x"])
+def test_manual_only_sites_are_never_fetched(monkeypatch, url):
+    monkeypatch.setattr(fetcher, "check_public", lambda u: None)
+    monkeypatch.setattr(fetcher, "_exchange", lambda *a: pytest.fail("fetched"))
+    with pytest.raises(fetcher.FetchError, match="doesn't allow"):
+        fetcher.fetch_page(url)
+
+
+CSV = '''\ufeffCompany,URL,Website,Job_Title,Description
+Acme,https://jobs.lever.co/acme/1,https://acme.com,,
+Acme,https://jobs.lever.co/ACME/2,,,
+"Beta, Inc",https://beta.com/jobs/1,,Senior React Contractor,"We hire contractors worldwide.
+React, 5 hours per week."
+Gamma,https://gamma.com/careers,,,
+
+Delta,javascript:alert(1),,,
+,https://nameless.com,,,
+Epsilon,,,,
+'''
+
+
+def test_csv_import(client):
+    confirm_all(client)
+    result = ok(client.post(f"{API}/imports/csv", json={"text": CSV}))
+    errors = result.pop("errors")
+    assert result == {"boards": 1, "jobs": 1, "links": 1, "duplicates": 1}
+    assert [e["line"] for e in errors] == [8, 9, 10]  # real line numbers, despite the two-line cell
+    [source] = ok(client.get(f"{API}/sources"))["items"]
+    assert (source["company"], source["board"], source["enabled"]) == ("Acme", "acme", False)
+    [job] = ok(client.get(f"{API}/opportunities"))["items"]
+    assert (job["company"], job["geography"], job["engagement"]) == ("Beta, Inc", "confirmed_worldwide", "compatible")
+    assert ok(client.get(f"{API}/opportunities/{job['id']}"))["trust_level"] == "owner_supplied"
+    [link] = ok(client.get(f"{API}/prospects"))["items"]
+    assert (link["company_name"], link["kind"]) == ("Gamma", None)
+    # Importing again changes nothing.
+    again = ok(client.post(f"{API}/imports/csv", json={"text": CSV}))
+    assert (again["boards"], again["links"], again["duplicates"]) == (0, 0, 3)
+    assert ok(client.get(f"{API}/opportunities"))["total"] == 1
+
+
+@pytest.mark.parametrize("text", ["", "a,b\n1,2", 'company,url\n"broken', "company,url\n" + "A,https://a.com\n" * 501])
+def test_bad_csv_is_refused(client, text):
+    assert client.post(f"{API}/imports/csv", json={"text": text}).status_code == 422
+
+
+def test_search(client, monkeypatch):
+    monkeypatch.setattr(prospects.settings, "SEARXNG_URL", "")
+    assert client.post(f"{API}/searches", json={"query": "react jobs", "provider": "web"}).status_code == 409
+    monkeypatch.setattr(prospects.settings, "SEARXNG_URL", "https://search.example.com")
+    assert "this machine" in client.post(f"{API}/searches", json={"query": "react jobs", "provider": "web"}).json()["detail"]
+    monkeypatch.setattr(prospects.settings, "SEARXNG_URL", "http://127.0.0.1:8888")
+    reply = {"results": [
+        {"url": "https://jobs.ashbyhq.com/acme/1", "title": "React at Acme", "content": "Remote worldwide"},
+        {"url": "https://jobs.ashbyhq.com/acme/2", "title": "Another at Acme"},
+        {"url": "https://beta.com/jobs/1", "title": "Contract dev", "content": "x"},
+        {"url": "https://www.indeed.com/q-react", "title": "2,000 jobs"},
+        {"url": "javascript:alert(1)", "title": "bad"}], "unresponsive_engines": [["brave", "timeout"]]}
+    monkeypatch.setattr(prospects, "_query_searxng", lambda q: reply)
+    find = lambda: ok(client.post(f"{API}/searches", json={"query": "react jobs", "provider": "web"}))
+    assert find() == {"found": 5, "added": 2, "failed_engines": ["brave"], "where": "the web"}
+    items = ok(client.get(f"{API}/prospects"))["items"]
+    assert [i["kind"] for i in items] == ["ashby", None]  # readable boards first
+    assert ok(client.get(f"{API}/opportunities"))["total"] == 0  # a snippet is not a job
+
+    ok(client.patch(f"{API}/prospects/{items[1]['id']}", json={"status": "dismissed"}))
+    ok(client.post(f"{API}/sources", json={"company_name": "Acme", "kind": "ashby", "board": "acme"}), 201)
+    assert ok(client.get(f"{API}/prospects"))["items"] == []
+    assert find()["added"] == 0  # neither the added nor the dismissed one returns
+
+    reply["results"] = []
+    assert "brave" in client.post(f"{API}/searches", json={"query": "react jobs", "provider": "web"}).json()["detail"]
+
+
+def test_hacker_news_search(client, monkeypatch):
+    def fetch(url):
+        assert url.startswith("https://hn.algolia.com/api/v1/")
+        if "search_by_date" in url:
+            hits = [{"objectID": "9", "title": "Ask HN: Who wants to be hired? (May)"}, {"objectID": "7", "title": "Ask HN: Who is hiring? (May)"}]
+        else:
+            assert "story_7" in url
+            post = lambda i, text, parent=7: {"objectID": str(i), "parent_id": parent, "comment_text": text}
+            hits = [
+                post(1, "Acme | React Dev | Remote worldwide | Contract<p>We hire contractors worldwide, 5-10 hrs&#x2F;week. React."),
+                post(2, 'Beta | Dev<p><a href="https:&#x2F;&#x2F;jobs.lever.co&#x2F;beta&#x2F;1">apply</a>'),
+                post(3, "APPLICATIONS CLOSED<p>Gamma | Dev"),
+                post(4, "Is this remote?", parent=1),
+                post(5, "SEEKING WORK | React | Remote")]
+        return json.dumps({"hits": hits}).encode()
+    monkeypatch.setattr(fetcher, "fetch_api", fetch)
+    result = ok(client.post(f"{API}/searches", json={"query": "react"}))
+    assert (result["found"], result["added"]) == (4, 2)
+    board, post = ok(client.get(f"{API}/prospects"))["items"]
+    assert (board["company_name"], board["kind"], board["board"]) == ("Beta", "lever", "beta")
+    assert (post["company_name"], post["url"]) == ("Acme", "https://news.ycombinator.com/item?id=1")
+    # The post's own text becomes the job, marked unverified.
+    job = ok(client.post(f"{API}/opportunities", json={"company_name": "Acme", "url": post["url"], "title": "React Dev",
+                                                       "description": post["snippet"]}), 201)["id"]
+    detail = ok(client.get(f"{API}/opportunities/{job}"))
+    assert (detail["geography"], detail["engagement"], detail["trust_level"]) == ("confirmed_worldwide", "compatible", "owner_supplied")
+    assert len(ok(client.get(f"{API}/prospects"))["items"]) == 1
+
+
+def test_heading_location():
+    assert prospects.heading_location("Acme | Dev | Seattle | ONSITE or Remote (US) | $150k") == "ONSITE or Remote (US)"
+    assert prospects.heading_location("Remote React jobs") == ""
+
+
+def test_suggested_queries_hold_only_skills():
+    assert "React contract" in prospects.suggest_queries(["React", "Azure"])["hackernews"]
+    assert prospects.suggest_queries([])["web"]

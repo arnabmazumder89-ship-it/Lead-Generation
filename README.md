@@ -36,8 +36,9 @@ and can never be exported.
 
 1. **Profile.** Paste your CV. The app lists the skills it literally names, and
    you confirm or reject each one. Only confirmed skills are ever used.
-2. **Discover.** Add a company's Greenhouse, Lever or Ashby board, or a single
-   job. Boards stay off until you confirm you have checked the source's terms.
+2. **Discover.** Search Hacker News hiring posts or the web, import a CSV, or add a company's Greenhouse,
+   Lever or Ashby board or a single job yourself. Search results are only links
+   to review; nothing is read or scored until you add it. Boards stay off until you confirm you have checked the source's terms.
 3. **Opportunities.** Fixed rules decide whether the job is open to India and
    fits your hours, quoting the words they relied on. If the posting does not
    say, the answer is "unknown". Restrictions always win over "remote".
@@ -63,6 +64,36 @@ and is not legal advice.
 | `DISCOVERY_ENABLED` | `false` | Allows internet access. Off, nothing is fetched |
 | `OLLAMA_MODEL` | `gemma4:12b` | Local model for drafts. Cloud models are refused |
 | `OLLAMA_BASE_URL` | `http://localhost:11434` | Must be this machine |
+| `SEARXNG_URL` | empty | Your own SearXNG. Must be this machine |
+
+## Search
+
+**Hacker News** searches the current "Who is hiring?" thread through its public
+API. It needs only `DISCOVERY_ENABLED=true`.
+
+### Web search
+
+This is optional and less dependable. It runs through your own copy of
+[SearXNG](https://docs.searxng.org/), which passes your search words to
+DuckDuckGo and Mwmbl. Free engines often refuse automated searches, and `site:`
+searches usually return nothing. Each engine has its own terms; check them and
+remove any you may not use in `configs/searxng/settings.yml`.
+
+1. Put a random value in `.env` in the main folder (not `backend`):
+   `SEARXNG_SECRET=` followed by the output of
+   `python -c "import secrets; print(secrets.token_hex(32))"`
+2. Run `docker compose up -d searxng`
+3. In `backend/.env`, set `SEARXNG_URL=http://127.0.0.1:8888` and
+   `DISCOVERY_ENABLED=true`, then restart the backend.
+
+## CSV import
+
+The first line names the columns. `company` and either `url` or `website` are
+required; `title`, `location`, `employment_type` and `description` are optional.
+
+- With a title and description, the row becomes a job, marked as not verified.
+- A Greenhouse, Lever or Ashby link becomes a job board, turned off.
+- Anything else becomes a link to review.
 
 ## Tests
 
@@ -82,7 +113,7 @@ writes, then `python setup_database.py`.
 | Spec phase | State |
 |---|---|
 | 0 Foundation | Login, migrations, tests. No CI or full container setup |
-| 1 Discovery | Greenhouse, Lever, Ashby, single jobs, durable queue. No SearXNG, Hacker News or CSV import |
+| 1 Discovery | Greenhouse, Lever, Ashby, single jobs, durable queue. Hacker News, web search, CSV import. No scheduled runs |
 | 2 Matching | CV skills, eligibility, evidence, score. Rules only; no model extraction or embeddings |
 | 3 CRM and drafts | Clearance, versioned drafts, gated export. No contacts, company pages or dark theme |
 | 4 Delivery | Not built |

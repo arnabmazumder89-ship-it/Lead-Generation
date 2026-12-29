@@ -1,5 +1,5 @@
 import uuid
-from typing import Literal
+from typing import Literal, Optional
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field, HttpUrl
@@ -11,8 +11,9 @@ from ..core.config import settings
 from ..core.dependencies import current_user
 from ..core.time_utils import utcnow
 from ..database.session import get_db
-from ..models import Opportunity, Run, Source
-from ..services import adapters, demo, fetcher, radar
+from ..core.dependencies import current_profile
+from ..models import Opportunity, Profile, Prospect, Run, Source
+from ..services import adapters, demo, fetcher, prospects, radar
 
 router = APIRouter(tags=["discovery"], dependencies=[Depends(current_user)])
 ACTIVE = ("queued", "leased", "retry_wait")
@@ -20,7 +21,7 @@ ACTIVE = ("queued", "leased", "retry_wait")
 
 class SourceIn(BaseModel):
     company_name: str = Field(min_length=1, max_length=200)
-    website: HttpUrl
+    website: Optional[HttpUrl] = None
     kind: Literal["greenhouse", "lever", "lever_eu", "ashby"]
     board: str = Field(max_length=100)
 
@@ -69,11 +70,12 @@ def add_source(data: SourceIn, db: Session = Depends(get_db)):
     board = data.board.strip()
     if not adapters.BOARD.match(board):
         raise HTTPException(422, "Use the board name from the job page address, for example 'acme'.")
-    company = radar.get_or_create_company(db, data.company_name.strip(), str(data.website))
+    company = radar.get_or_create_company(db, data.company_name.strip(), str(data.website) if data.website else None)
     source = Source(company_id=company.id, kind=data.kind, board=board)
     db.add(source)
     try:
         radar.audit(db, "source.added", source, kind=data.kind, board=board)
+        prospects.mark_added(db, f"{data.kind}:{board.lower()}")
         db.commit()
     except IntegrityError:
         db.rollback()
@@ -140,20 +142,70 @@ def add_manual(data: ManualJob, db: Session = Depends(get_db)):
         text, trust = adapters.html_to_text(body)[:60_000], "first_party"
         if len(text) < 200:
             raise HTTPException(422, "The page has almost no readable text. Paste the job text instead.")
-    # The URL may be a job board's, not the company's, so it can't identify the company.
-    source = db.scalar(select(Source).where(Source.kind == "manual", Source.board == url))
-    if not source:
-        company = radar.get_or_create_company(db, data.company_name.strip())
-        source = Source(company_id=company.id, kind="manual", board=url)
-        db.add(source)
-        db.flush()
-    facts = adapters.JobFacts(" ".join(data.title.split()), text, " ".join(data.location.split()), "",
-                              " ".join(data.employment_type.split()))
-    radar.ingest(db, source, adapters.Job(url, url, facts), trust)
+    source = prospects.store_job(db, data.company_name, url, data.title, text, trust, data.location, data.employment_type)
+    prospects.mark_added(db, str(data.url))
     radar.rescore(db, Opportunity.source_id == source.id)
     opp_id = db.scalar(select(Opportunity.id).where(Opportunity.source_id == source.id))
     db.commit()
     return {"id": opp_id}
+
+
+# ---------------------------------------------------------------- prospects
+
+class SearchIn(BaseModel):
+    query: str = Field(min_length=2, max_length=200)
+    provider: Literal["hackernews", "web"] = "hackernews"
+
+
+class CsvIn(BaseModel):
+    text: str = Field(min_length=1, max_length=2_000_000)
+
+
+class ProspectUpdate(BaseModel):
+    status: Literal["new", "dismissed"]
+
+
+@router.get("/prospects")
+def list_prospects(profile: Profile = Depends(current_profile), db: Session = Depends(get_db)):
+    rows = db.scalars(select(Prospect).where(Prospect.status == "new")
+                      .order_by(Prospect.kind.is_(None), Prospect.created_at.desc(), Prospect.id).limit(200)).all()
+    return {
+        "problems": {p: prospects.search_problem(p) for p in ("hackernews", "web")},
+        "suggestions": prospects.suggest_queries([c.skill for c in radar.confirmed_claims(db, profile)]),
+        "items": [{"id": p.id, "url": p.url, "title": p.title, "company_name": p.company_name, "snippet": p.snippet,
+                   "origin": p.origin, "location": prospects.heading_location(p.title) if p.origin == "Hacker News" else "", "kind": p.kind, "board": p.board} for p in rows],
+    }
+
+
+@router.patch("/prospects/{prospect_id}")
+def update_prospect(prospect_id: uuid.UUID, data: ProspectUpdate, db: Session = Depends(get_db)):
+    prospect = db.get(Prospect, prospect_id)
+    if not prospect:
+        raise HTTPException(404, "That link is no longer in the list.")
+    prospect.status = data.status
+    db.commit()
+    return {"status": prospect.status}
+
+
+@router.post("/searches")
+def search(data: SearchIn, db: Session = Depends(get_db)):
+    try:
+        result = prospects.search(db, data.provider, " ".join(data.query.split()))
+    except prospects.SearchError as exc:
+        raise HTTPException(409, str(exc))
+    db.commit()
+    return result
+
+
+@router.post("/imports/csv")
+def import_csv(data: CsvIn, db: Session = Depends(get_db)):
+    try:
+        result = prospects.import_csv(db, data.text)
+    except ValueError as exc:
+        raise HTTPException(422, str(exc))
+    radar.rescore(db)
+    db.commit()
+    return result
 
 
 @router.post("/demo")

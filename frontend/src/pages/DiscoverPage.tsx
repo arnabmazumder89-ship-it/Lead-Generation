@@ -1,8 +1,9 @@
 import React, { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { Button } from "../components/Button";
+import { FindPanel } from "../components/FindPanel";
 import { Badge, Check, ErrorNote, Field, formatDate, Loading, PageHeader, Panel } from "../components/ui";
-import { api, Run, Source, useApi, useChange } from "../lib/api";
+import { api, Prospect, Run, Source, useApi, useChange } from "../lib/api";
 
 const KINDS: Record<string, string> = { greenhouse: "Greenhouse", lever: "Lever", lever_eu: "Lever (EU)", ashby: "Ashby", manual: "Manual" };
 const ACTIVE = ["queued", "leased", "retry_wait"];
@@ -54,7 +55,16 @@ export const DiscoverPage: React.FC = () => {
   const start = useChange(() => api<{ queued: number }>("/discoveries", "POST"));
   const cancel = useChange((id: string) => api(`/runs/${id}/cancel`, "POST"));
   const addJob = useChange(() => api<{ id: string }>("/opportunities", "POST", job));
-  const addSource = useChange(() => api("/sources", "POST", src));
+  const addSource = useChange(() => api("/sources", "POST", { ...src, website: src.website || null }));
+
+  /** Fill in the matching form and take the owner to it; they check it before anything is added. */
+  const pick = (p: Prospect) => {
+    if (p.kind && p.board) setSrc({ company_name: p.company_name || decodeURIComponent(p.board), website: "", kind: p.kind, board: p.board });
+    else setJob({ ...EMPTY_JOB, company_name: p.company_name, url: p.url, title: p.title.slice(0, 300), location: p.location, description: p.origin === "Hacker News" ? p.snippet : "" });
+    const form = document.getElementById(p.kind ? "add-board" : "add-job");
+    form?.scrollIntoView({ block: "center" });
+    form?.querySelector("input")?.focus({ preventScroll: true });
+  };
 
   if (sources.error && !sources.data) return <ErrorNote error={sources.error} retry={() => sources.refetch()} />;
   if (!sources.data) return <Loading />;
@@ -75,7 +85,7 @@ export const DiscoverPage: React.FC = () => {
           </Button>
         }
       >
-        Reads only the job boards you turn on, through their public APIs.
+        Find companies, then choose which job boards to read.
       </PageHeader>
       {!on && (
         <div className="mb-5 rounded-lg border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900">
@@ -85,11 +95,14 @@ export const DiscoverPage: React.FC = () => {
       <ErrorNote error={start.error ?? cancel.error} />
       {start.data && <p role="status" className="mb-4 text-sm text-ink-soft">{start.data.queued ? `Checking ${start.data.queued} job board(s).` : "Every job board you turned on is already being checked."}</p>}
 
+      <FindPanel onPick={pick} />
+
       <div className="grid items-start gap-6 lg:grid-cols-2">
         <Panel title="Job boards">
           {sources.data.items.length === 0 && <p className="text-sm text-ink-soft">None yet. Add a company below.</p>}
           <ul className="divide-y divide-line">{sources.data.items.map((s) => <SourceRow key={s.id} s={s} />)}</ul>
           <form
+            id="add-board"
             className="mt-4 space-y-3 border-t border-line pt-4"
             onSubmit={(e) => {
               e.preventDefault();
@@ -99,7 +112,7 @@ export const DiscoverPage: React.FC = () => {
             <ErrorNote error={addSource.error} />
             <div className="grid gap-3 sm:grid-cols-2">
               <Field label="Company"><input required className="field-input" value={src.company_name} onChange={(e) => setSrc({ ...src, company_name: e.target.value })} /></Field>
-              <Field label="Company website"><input required type="url" placeholder="https://" className="field-input" value={src.website} onChange={(e) => setSrc({ ...src, website: e.target.value })} /></Field>
+              <Field label="Company website (optional)"><input type="url" placeholder="https://" className="field-input" value={src.website} onChange={(e) => setSrc({ ...src, website: e.target.value })} /></Field>
               <Field label="Job board type">
                 <select className="field-input" value={src.kind} onChange={(e) => setSrc({ ...src, kind: e.target.value })}>
                   {["greenhouse", "lever", "lever_eu", "ashby"].map((k) => <option key={k} value={k}>{KINDS[k]}</option>)}
@@ -115,6 +128,7 @@ export const DiscoverPage: React.FC = () => {
 
         <Panel title="Add one job">
           <form
+            id="add-job"
             className="space-y-3"
             onSubmit={(e) => {
               e.preventDefault();
