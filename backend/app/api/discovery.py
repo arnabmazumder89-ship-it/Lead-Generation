@@ -14,7 +14,7 @@ from ..core.time_utils import utcnow
 from ..database.session import get_db
 from ..core.dependencies import current_profile
 from ..models import Opportunity, Profile, Prospect, Run, SavedSearch, Source
-from ..services import adapters, demo, fetcher, prospects, radar
+from ..services import adapters, demo, drafting, fetcher, prospects, radar
 
 router = APIRouter(tags=["discovery"], dependencies=[Depends(current_user)])
 ACTIVE = ("queued", "leased", "retry_wait")
@@ -170,13 +170,11 @@ class ProspectUpdate(BaseModel):
 
 @router.get("/prospects")
 def list_prospects(profile: Profile = Depends(current_profile), db: Session = Depends(get_db)):
-    total, items = prospects.review_list(db, profile)
     daily = db.scalars(select(SavedSearch).order_by(SavedSearch.created_at, SavedSearch.id)).all()
     return {
         "problems": {p: prospects.search_problem(p) for p in ("hackernews", "web")},
         "suggestions": prospects.suggest_queries([c.skill for c in radar.confirmed_claims(db, profile)]),
-        "total": total,
-        "items": items,
+        **prospects.review_list(db, profile),
         "daily": [{"id": d.id, "query": d.query, "last_run_at": d.last_run_at, "added": d.added, "error": d.error}
                   for d in daily],
     }
@@ -190,6 +188,34 @@ def update_prospect(prospect_id: uuid.UUID, data: ProspectUpdate, db: Session = 
     prospect.status = data.status
     db.commit()
     return {"status": prospect.status}
+
+
+@router.post("/pitches/find")
+def find_pitches(profile: Profile = Depends(current_profile), db: Session = Depends(get_db)):
+    try:
+        result = prospects.find_pitches(db, profile)
+    except prospects.SearchError as exc:
+        raise HTTPException(409, str(exc))
+    db.commit()
+    return result
+
+
+@router.post("/prospects/{prospect_id}/pitch", status_code=201)
+def start_pitch(prospect_id: uuid.UUID, profile: Profile = Depends(current_profile), db: Session = Depends(get_db)):
+    """Save the post as a pitch and write a first draft."""
+    prospect = db.get(Prospect, prospect_id)
+    if not prospect:
+        raise HTTPException(404, "That link is no longer in the list.")
+    try:
+        opp = prospects.start_pitch(db, prospect)
+        radar.rescore(db, Opportunity.id == opp.id)
+        draft = drafting.generate(db, opp, profile, use_model=False)
+    except (prospects.SearchError, drafting.DraftError) as exc:
+        db.rollback()
+        raise HTTPException(409, str(exc))
+    radar.audit(db, "draft.generated", draft, model=False)
+    db.commit()
+    return {"id": opp.id}
 
 
 @router.post("/searches")

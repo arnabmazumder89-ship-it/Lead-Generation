@@ -1,9 +1,12 @@
 import logging
 import threading
 from contextlib import asynccontextmanager
+from pathlib import Path
 
+from alembic.runtime.migration import MigrationContext
+from alembic.script import ScriptDirectory
 from fastapi import APIRouter, Depends, FastAPI
-from sqlalchemy import inspect, text
+from sqlalchemy import text
 from sqlalchemy.exc import OperationalError
 
 from .api import auth, discovery, opportunities, profile
@@ -13,6 +16,7 @@ from .database.session import engine
 from .worker import loop
 
 logging.basicConfig(level=logging.INFO)
+MIGRATIONS = str(Path(__file__).resolve().parents[1] / "alembic")
 
 
 @asynccontextmanager
@@ -20,7 +24,7 @@ async def lifespan(app: FastAPI):
     # Never creates tables: the schema belongs to the migrations.
     try:
         with engine.connect() as conn:
-            ready = inspect(conn).has_table("saved_searches")  # the newest table
+            ready = MigrationContext.configure(conn).get_current_revision() == ScriptDirectory(MIGRATIONS).get_current_head()
     except OperationalError as exc:
         raise RuntimeError("Cannot reach Postgres. Start it, then run: python setup_database.py") from exc
     if not ready:

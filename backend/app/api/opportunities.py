@@ -4,7 +4,7 @@ from typing import Literal, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field, field_validator
-from sqlalchemy import func, or_, select
+from sqlalchemy import and_, func, or_, select
 from sqlalchemy.orm import Session, joinedload
 
 from ..core.dependencies import current_profile, current_user
@@ -60,12 +60,18 @@ def find(db: Session, opp_id: uuid.UUID) -> Opportunity:
     return opp
 
 
+# A pitch offers contract help, so a full-time post doesn't exclude it.
+EXCLUDED = or_(Opportunity.geographic_status == "restricted",
+               and_(Opportunity.engagement_status == "incompatible", ~Opportunity.is_pitch))
+
+
 def row(o: Opportunity) -> dict:
     return {
         "id": o.id, "title": o.title, "company": o.company.name, "is_demo": o.company.is_demo,
         "url": o.canonical_url, "location": o.location_raw, "workplace": o.workplace,
         "employment_type": o.employment_type, "geography": o.geographic_status, "engagement": o.engagement_status,
-        "excluded": o.geographic_status == "restricted" or o.engagement_status == "incompatible",
+        "excluded": o.geographic_status == "restricted" or (o.engagement_status == "incompatible" and not o.is_pitch),
+        "is_pitch": o.is_pitch,
         "status": o.status, "score": o.match.score if o.match else None, "last_verified_at": o.last_verified_at,
         "stale": utcnow() - o.last_verified_at > radar.STALE_AFTER,
         "pay": {"min": o.pay_min, "max": o.pay_max, "currency": o.pay_currency, "unit": o.pay_unit}
@@ -105,9 +111,8 @@ def list_opportunities(
     if geography:
         query = query.where(Opportunity.geographic_status.in_(CONFIRMED if geography == "confirmed" else (geography,)))
     if not include_excluded:
-        query = query.where(Opportunity.engagement_status != "incompatible")
-        if geography != "restricted":
-            query = query.where(Opportunity.geographic_status != "restricted")
+        query = query.where(~EXCLUDED if geography != "restricted" else
+                            or_(Opportunity.engagement_status != "incompatible", Opportunity.is_pitch))
     if min_score:
         query = query.where(Match.score >= min_score)
     total = db.scalar(select(func.count()).select_from(query.with_only_columns(Opportunity.id).subquery()))
@@ -256,11 +261,10 @@ def summary(db: Session = Depends(get_db)):
         return db.scalar(select(func.count()).select_from(Opportunity).where(Opportunity.status == "open", *where))
 
     geo, eng = Opportunity.geographic_status, Opportunity.engagement_status
-    excluded = or_(geo == "restricted", eng == "incompatible")
     eligible = geo.in_(CONFIRMED) & (eng == "compatible")
     return {
-        "open": count(), "eligible": count(eligible), "excluded": count(excluded),
-        "needs_review": count(~excluded, ~eligible),
+        "open": count(), "eligible": count(eligible), "excluded": count(EXCLUDED),
+        "needs_review": count(~EXCLUDED, ~eligible),
         "drafts": db.scalar(select(func.count()).select_from(Draft)),
         "has_demo": bool(db.scalar(select(Company.id).where(Company.is_demo).limit(1))),
     }

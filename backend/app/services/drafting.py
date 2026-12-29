@@ -93,6 +93,26 @@ def _template(opp: Opportunity, profile: Profile, matched: list[Claim]) -> tuple
     return "Flexible contract help for your team", body, refs
 
 
+def _pitch_template(opp: Opportunity, profile: Profile, matched: list[Claim]) -> tuple[str, str, list]:
+    """An offer, not an application: say so, and put the need as a question."""
+    names = [c.skill for c in matched[:4]]
+    skills = " and ".join(filter(None, [", ".join(names[:-1]), names[-1]]))
+    skill_line = f"The parts of your post closest to my own work are {skills}."
+    ask = "Would one small, clearly scoped piece of work be useful to you"
+    if opp.geographic_status not in ("confirmed_india", "confirmed_worldwide"):
+        ask += ", and could you work with a contractor based in India"
+    body = "\n\n".join([
+        f"Hello {opp.company.name} team,",
+        "I read your hiring post on Hacker News. You may be looking for someone full-time, so this is a different "
+        f"offer: I am a developer based in India, available for contract work of up to {profile.max_hours_per_week} hours a week.",
+        f"{skill_line} That could mean help with a backlog item while you hire.",
+        ask + "?",
+        f"Kind regards,\n{profile.display_name}".rstrip(),
+    ])
+    refs = [{"sentence": skill_line, "evidence_ids": [], "candidate_claim_ids": [str(c.id) for c in matched[:4]]}]
+    return "Part-time contract help while you hire", body, refs
+
+
 def _ask_model(messages: list[dict]) -> str:
     try:
         r = requests.post(
@@ -122,6 +142,9 @@ def _with_model(opp, profile, matched, evidence, claims) -> tuple[str, str, list
         "job_evidence": [{"id": k, "text": e.excerpt} for k, e in e_ids.items()],
         "job_text": opp.description[:6000],
     }
+    if opp.is_pitch:
+        payload["purpose"] = ("The candidate is not applying for this job. Offer part-time contract help within the stated "
+                              "availability, and put any need as a question, not a fact.")
     messages = [{"role": "system", "content": _SYSTEM}, {"role": "user", "content": json.dumps(payload)}]
     problems: list[str] = []
     for _ in range(2):  # one retry, with the reasons
@@ -163,7 +186,7 @@ def add_revision(db: Session, draft: Draft, subject: str, body: str, refs: list,
 def generate(db: Session, opp: Opportunity, profile: Profile, use_model: bool) -> Draft:
     if opp.company.do_not_contact:
         raise DraftError("This company is marked do not contact.")
-    if opp.geographic_status == "restricted" or opp.engagement_status == "incompatible":
+    if opp.geographic_status == "restricted" or (opp.engagement_status == "incompatible" and not opp.is_pitch):
         raise DraftError("This posting excludes you, so there is nothing to draft.")
     claims = confirmed_claims(db, profile)
     match = db.scalar(select(Match).where(Match.opportunity_id == opp.id))
@@ -175,7 +198,8 @@ def generate(db: Session, opp: Opportunity, profile: Profile, use_model: bool) -
         evidence = db.scalars(select(Evidence).where(Evidence.document_id == opp.document_id)).all()
         result, author = _with_model(opp, profile, matched, evidence, claims), settings.OLLAMA_MODEL
     else:
-        result, author = _template(opp, profile, matched), "template"
+        write = _pitch_template if opp.is_pitch else _template
+        result, author = write(opp, profile, matched), "template"
     draft = db.scalar(select(Draft).where(Draft.opportunity_id == opp.id))
     if not draft:
         draft = Draft(opportunity_id=opp.id)
@@ -188,15 +212,17 @@ def generate(db: Session, opp: Opportunity, profile: Profile, use_model: bool) -
 def export_blockers(db: Session, opp: Opportunity, profile: Profile, revision: Optional[DraftRevision]) -> list[dict]:
     """Every reason this draft may not leave the app. Checked on the server, at export time."""
     clearance = clearance_state(db, opp)
+    # A pitch asks about country and hours itself, so only an explicit restriction stops it.
+    geography_ok = ("confirmed_india", "confirmed_worldwide") + (("unknown", "conditional") if opp.is_pitch else ())
     checks = [
         ("DEMO", "This is demo data, not a real job.", opp.company.is_demo),
         ("OUTSIDE_WORK", "You have not recorded that outside work is approved (Profile page).",
          not profile.outside_work_approved),
         ("CLEARANCE", f"Employer clearance for this company is '{clearance.replace('_', ' ')}'.", clearance != "cleared"),
         ("GEOGRAPHY", "The posting does not confirm that someone in India can do this work.",
-         opp.geographic_status not in ("confirmed_india", "confirmed_worldwide")),
+         opp.geographic_status not in geography_ok),
         ("ENGAGEMENT", "The posting does not confirm a workload within your hours.",
-         opp.engagement_status != "compatible"),
+         opp.engagement_status != "compatible" and not opp.is_pitch),
         ("SUPPRESSED", "This company is marked do not contact.", opp.company.do_not_contact),
         ("NOT_OPEN", f"This opportunity is {opp.status}.", opp.status != "open"),
         ("STALE", "The posting has not been checked in the last 7 days.",

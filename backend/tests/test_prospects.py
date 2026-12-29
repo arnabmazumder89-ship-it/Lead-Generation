@@ -8,9 +8,9 @@ from sqlalchemy import update
 
 from app import worker
 from app.core.time_utils import utcnow
-from app.models import Run
+from app.models import Opportunity, Run
 from app.services import adapters, fetcher, prospects
-from test_app import API, confirm_all, ok
+from test_app import API, PROFILE, codes, confirm_all, make_real, ok
 
 
 @pytest.mark.parametrize("url,expected", [
@@ -130,23 +130,68 @@ def test_hacker_news_search(client, monkeypatch):
     assert (items[0]["company_name"], items[0]["geography"], items[0]["engagement"]) == ("Acme", "confirmed_worldwide", "compatible")
     assert (items[-1]["company_name"], items[-1]["geography"]) == ("Delta", "restricted")  # sinks, but is not hidden
     ok(client.patch(f"{API}/prospects/{items[-1]['id']}", json={"status": "dismissed"}))
-    [evil] = [i for i in items if i["company_name"] == "Evil"]
-    assert (evil["kind"], evil["url"]) == (None, "https://news.ycombinator.com/item?id=6")
-    ok(client.patch(f"{API}/prospects/{evil['id']}", json={"status": "dismissed"}))
-    post, board = ok(client.get(f"{API}/prospects"))["items"]
-    assert (board["company_name"], board["kind"], board["board"]) == ("Beta", "lever", "beta")
+    assert all(i["url"].startswith("https://news.ycombinator.com/item?id=") for i in items)  # never a link from the post
+    post = items[0]
     assert (post["company_name"], post["url"]) == ("Acme", "https://news.ycombinator.com/item?id=1")
     # The post's own text becomes the job, marked unverified.
     job = ok(client.post(f"{API}/opportunities", json={"company_name": "Acme", "url": post["url"], "title": "React Dev",
                                                        "description": post["snippet"]}), 201)["id"]
     detail = ok(client.get(f"{API}/opportunities/{job}"))
     assert (detail["geography"], detail["engagement"], detail["trust_level"]) == ("confirmed_worldwide", "compatible", "owner_supplied")
-    assert len(ok(client.get(f"{API}/prospects"))["items"]) == 1
+    assert len(ok(client.get(f"{API}/prospects"))["items"]) == 2
 
 
 def test_only_web_links_are_queued(db):
     for url in ("javascript:alert(1)", "javascript://jobs.lever.co/a", "data:text/html,x", "nope"):
         assert prospects.add(db, url, "x", "test") is False
+
+
+def test_pitches(client, db, monkeypatch):
+    posts = {
+        1: "Acme (YC S24) | Senior Engineer | REMOTE | Full-time<p>Founding team. React, Python and FastAPI.",
+        2: "Beta | Engineer | Remote (US only) | Full-time<p>React and Python.",
+        3: "Gamma | Engineer | Berlin | ONSITE | Full-time<p>React and Python.",
+        4: "Delta | Engineer | REMOTE | Full-time<p>React, Rust, Kafka, Terraform and Kotlin.",
+        6: "ACME | Another Engineer | REMOTE | Full-time<p>React and Python.",
+        5: "Echo | Engineer | Remote worldwide | Contract<p>React and Python."}
+
+    def fetch(url):
+        if "/items/" in url:
+            return json.dumps({"id": 1, "text": posts[1]}).encode()
+        if "author_whoishiring" in url:
+            return json.dumps({"hits": [{"objectID": "7", "title": "Ask HN: Who is hiring? (May)"}]}).encode()
+        return json.dumps({"hits": [{"objectID": str(i), "parent_id": 7, "comment_text": t, "created_at_i": 1_700_000_000}
+                                    for i, t in posts.items()]}).encode()
+    monkeypatch.setattr(fetcher, "fetch_api", fetch)
+    find = lambda: client.post(f"{API}/pitches/find")
+    assert "Confirm at least two skills" in find().json()["detail"]
+    confirm_all(client)
+    ok(client.put(f"{API}/profile", json=PROFILE))
+    assert ok(find()) == {"found": 1, "added": 1}
+    assert ok(find()) == {"found": 1, "added": 0}
+    data = ok(client.get(f"{API}/prospects"))
+    [pitch] = data["pitches"]
+    assert (pitch["company_name"], pitch["pitch"]["early"]) == ("Acme", True)
+    assert {"React", "Python"} <= set(pitch["pitch"]["skills"])
+
+    opp = ok(client.post(f"{API}/prospects/{pitch['id']}/pitch"), 201)["id"]
+    detail = ok(client.get(f"{API}/opportunities/{opp}"))
+    assert (detail["engagement"], detail["excluded"], detail["is_pitch"]) == ("incompatible", False, True)
+    assert "different offer" in detail["draft"]["body"] and "based in India?" in detail["draft"]["body"]
+    assert opp in [o["id"] for o in ok(client.get(f"{API}/opportunities"))["items"]]
+    assert ok(client.get(f"{API}/prospects"))["pitches"] == []
+    # Hours and an unstated country are what the message asks about. The owner's approvals still block it.
+    assert codes(client, opp) == {"OUTSIDE_WORK", "CLEARANCE"}
+    make_real(client, db, opp)
+    assert codes(client, opp) == set()
+    ok(client.post(f"{API}/searches", json={"query": "react"}))
+    jobs = ok(client.get(f"{API}/prospects"))["items"]
+    assert jobs[0]["company_name"] == "Echo"  # already asks for a contractor, so it is a job, not a pitch
+    # A post that now excludes India stops it.
+    db.execute(update(Opportunity).values(geographic_status="restricted"))
+    db.commit()
+    assert codes(client, opp) == {"GEOGRAPHY"}
+    assert client.post(f"{API}/opportunities/{opp}/draft", json={}).status_code == 409
 
 
 def test_daily_searches(client, monkeypatch):

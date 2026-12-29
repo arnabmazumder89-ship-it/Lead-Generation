@@ -61,6 +61,7 @@ export interface Row {
   geography: string;
   engagement: string;
   excluded: boolean;
+  is_pitch: boolean;
   status: string;
   score: number | null;
   last_verified_at: string;
@@ -135,6 +136,7 @@ export interface Prospect {
   posted_at: string | null;
   geography: string | null;
   engagement: string | null;
+  pitch: { skills: string[]; early: boolean } | null;
 }
 
 export interface Run {

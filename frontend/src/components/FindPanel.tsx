@@ -1,13 +1,14 @@
 import React, { useState } from "react";
 import { api, Prospect, useApi, useChange } from "../lib/api";
 import { Button } from "./Button";
+import { PitchPanel } from "./PitchPanel";
 import { Badge, ErrorNote, Field, formatDate, Panel } from "./ui";
 
 interface Import { boards: number; jobs: number; links: number; duplicates: number; errors: { line: number; message: string }[] }
 interface Found { found: number; added: number; failed_engines: string[]; where: string }
 type Provider = "hackernews" | "web";
 interface Daily { id: string; query: string; last_run_at: string | null; added: number; error: string | null }
-interface Leads { problems: Record<Provider, string | null>; suggestions: Record<Provider, string[]>; total: number; items: Prospect[]; daily: Daily[] }
+interface Leads { problems: Record<Provider, string | null>; suggestions: Record<Provider, string[]>; total: number; items: Prospect[]; pitch_total: number; pitches: Prospect[]; daily: Daily[] }
 
 const TEMPLATE = "data:text/csv;charset=utf-8," + encodeURIComponent("company,url,website,title,location,employment_type,description\n");
 
@@ -127,6 +128,8 @@ export const FindPanel: React.FC<{ onPick: (p: Prospect) => void }> = ({ onPick 
         </Panel>
         </div>
       </div>
+
+      {data && <PitchPanel items={data.pitches} total={data.pitch_total} problem={data.problems.hackernews} />}
 
       <div className="mb-6">
         <Panel title="Links to review" aside={!!data?.items.length && <span className="text-sm text-ink-soft">{data.total > data.items.length ? `Best ${data.items.length} of ${data.total}` : data.total}</span>}>

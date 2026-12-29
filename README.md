@@ -72,6 +72,13 @@ and is not legal advice.
 public API. It needs only `DISCOVERY_ENABLED=true`. The fixed rules sort the
 posts, so ones that rule you out go to the bottom. Older posts may be filled.
 
+**Worth a pitch** reads the same threads for remote companies that need at least
+two of your confirmed skills, even if they advertise a full-time job. It leaves
+out posts that name countries you can't work from. **Write a pitch** re-reads the
+post and drafts an offer of contract help. Hours and an unstated country don't
+block exporting a pitch, because the message asks about them. Every other check
+still applies, and you send it yourself.
+
 **Daily searches** repeat on Hacker News once a day while the backend is running.
 Job boards you turned on are read daily as well. To stop one, remove the search
 or turn the board off.

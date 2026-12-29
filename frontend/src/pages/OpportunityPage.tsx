@@ -159,6 +159,7 @@ export const OpportunityPage: React.FC = () => {
         {o.status !== "open" && <Badge>{o.status}</Badge>}
         {o.stale && <Badge tone="warn">Not checked recently</Badge>}
         {o.is_demo && <DemoBadge />}
+        {o.is_pitch && <Badge>Your pitch, not an application</Badge>}
         {o.pay && <Badge>{[o.pay.min, o.pay.max].filter(Boolean).join("–")} {o.pay.currency} {o.pay.unit}</Badge>}
       </div>
       <ErrorNote error={error ?? status.error} />

@@ -11,11 +11,11 @@ import re
 import threading
 import time
 from datetime import datetime, timedelta, timezone
+from functools import lru_cache
 from typing import Optional
 from urllib.parse import urlencode
 
 import requests
-from bs4 import BeautifulSoup
 from pydantic import HttpUrl, TypeAdapter, ValidationError
 from sqlalchemy import func, select, update
 from sqlalchemy.dialects.postgresql import insert
@@ -23,17 +23,22 @@ from sqlalchemy.orm import Session
 
 from ..core.config import is_local, settings
 from ..core.time_utils import utcnow
-from ..models import Profile, Prospect, SavedSearch, Source
+from ..models import Opportunity, Profile, Prospect, SavedSearch, Source
 from . import adapters, eligibility, fetcher, radar
+from .skills import find_skills
 
 MAX_ROWS = 500
 HN_API = "https://hn.algolia.com/api/v1"
+HN_ITEM = "https://news.ycombinator.com/item?id="
+MAX_POST = 6000
 HN_ORIGIN = "Hacker News"
 HN_THREADS = 3  # months of "Who is hiring?" to search
 SEARCH_INTERVAL_SECONDS = 5
 _search_lock = threading.Lock()
 _last_search = float("-inf")
 _WHERE = re.compile(r"\b(?:remote|on-?\s?site|hybrid|in-?office|worldwide|anywhere|global|India)\b", re.I)
+_REMOTE = re.compile(r"\b(?:remote|worldwide|anywhere)\b", re.I)
+_EARLY = re.compile(r"\b(?:founding|co-?founders?|pre-?seed|seed|early[- ]stage|small team|(?:we.re|team of) (?:\d|1\d|two|three|four|five|six))\b", re.I)
 _url = TypeAdapter(HttpUrl)
 
 
@@ -113,67 +118,150 @@ def heading_location(title: str) -> str:
     return "; ".join(p for p in parts if _WHERE.search(p))[:300]
 
 
-def _hackernews(db: Session, query: str) -> dict:
-    """Search the latest monthly "Who is hiring?" threads through HN's public search API."""
-    def get(path: str, **params) -> list[dict]:
-        try:
-            return json.loads(fetcher.fetch_api(f"{HN_API}/{path}?{urlencode(params)}"))["hits"]
-        except fetcher.FetchError as exc:
-            raise SearchError(f"Hacker News search: {exc.message}")
-        except (ValueError, KeyError, TypeError):
-            raise SearchError("Hacker News search returned data in an unexpected format.")
+def _hn(path: str, **params) -> dict:
+    try:
+        return json.loads(fetcher.fetch_api(f"{HN_API}/{path}?{urlencode(params)}"))
+    except fetcher.FetchError as exc:
+        raise SearchError(f"Hacker News: {exc.message}")
+    except ValueError:
+        raise SearchError("Hacker News returned data in an unexpected format.")
 
-    stories = get("search_by_date", tags="story,author_whoishiring", hitsPerPage=10)
+
+def _threads() -> list[str]:
+    """The latest monthly "Who is hiring?" threads."""
+    stories = _hn("search_by_date", tags="story,author_whoishiring", hitsPerPage=10).get("hits") or []
     threads = [str(int(s["objectID"])) for s in stories if "Who is hiring" in (s.get("title") or "")][:HN_THREADS]
     if not threads:
         raise SearchError("No recent hiring thread was found on Hacker News.")
-    # Replies are discussion; only top-level comments are job posts.
-    posts = [h for h in get("search", tags=f"comment,({','.join('story_' + t for t in threads)})",
-                             query=query, hitsPerPage=100)
-             if str(h.get("parent_id")) in threads and h.get("comment_text")]
-    posts.sort(key=lambda h: h.get("created_at_i") or 0, reverse=True)
-    added = 0
-    for post in posts:
-        soup = BeautifulSoup(post["comment_text"], "html.parser")
-        board = next((a["href"] for a in soup.find_all("a", href=True) if adapters.detect_board(a["href"])), None)
-        text = adapters.html_to_text(post["comment_text"])
-        # Closed posts, and people looking for work who posted in the wrong thread.
-        if not text or re.match(r"\W*(?:applications? closed|closed|filled|seeking (?:work|freelance)\b|location:)", text, re.I):
-            continue
-        heading = text.split("\n", 1)[0][:300]
-        # Companies repeat the same post every month. Keep the first one seen, which is the newest.
-        if "|" in heading and db.scalar(select(Prospect.id).where(
-                Prospect.origin == HN_ORIGIN, func.lower(Prospect.title) == heading.lower()).limit(1)):
-            continue
-        posted = post.get("created_at_i")
-        added += add(db, board or f"https://news.ycombinator.com/item?id={int(post['objectID'])}", heading,
-                     HN_ORIGIN, heading.split("|")[0].strip() if "|" in heading else "", text[:6000],
-                     datetime.fromtimestamp(posted, timezone.utc) if posted else None)
+    return threads
+
+
+def _posts(hits: list[dict], threads: list[str]) -> list[dict]:
+    """Job posts, newest first. Replies are discussion; only top-level comments are posts."""
+    posts = [h for h in hits if str(h.get("parent_id")) in threads and h.get("comment_text")]
+    return sorted(posts, key=lambda h: h.get("created_at_i") or 0, reverse=True)
+
+
+def _company(heading: str) -> str:
+    """"Acme (YC S24) | Role | Remote" -> "Acme"."""
+    return re.split(r"\s*(?:\(|https?:)", heading.split("|")[0])[0].strip() if "|" in heading else ""
+
+
+def _add_post(db: Session, post: dict, text: str) -> bool:
+    # Closed posts, and people looking for work who posted in the wrong thread.
+    if not text or re.match(r"\W*(?:applications? closed|closed|filled|seeking (?:work|freelance)\b|location:)", text, re.I):
+        return False
+    heading = text.split("\n", 1)[0][:300]
+    # Companies repeat the same post every month. Keep the first one seen, which is the newest.
+    if "|" in heading and db.scalar(select(Prospect.id).where(
+            Prospect.origin == HN_ORIGIN, func.lower(Prospect.title) == heading.lower()).limit(1)):
+        return False
+    posted = post.get("created_at_i")
+    return add(db, f"{HN_ITEM}{int(post['objectID'])}", heading, HN_ORIGIN, _company(heading), text[:MAX_POST],
+               datetime.fromtimestamp(posted, timezone.utc) if posted else None)
+
+
+def _hackernews(db: Session, query: str) -> dict:
+    """Search the hiring threads through HN's public search API."""
+    threads = _threads()
+    posts = _posts(_hn("search", tags=f"comment,({','.join('story_' + t for t in threads)})",
+                       query=query, hitsPerPage=100).get("hits") or [], threads)
+    added = sum(_add_post(db, post, adapters.html_to_text(post["comment_text"])) for post in posts)
     return {"found": len(posts), "added": added, "failed_engines": [],
             "where": f"the last {len(threads)} Hacker News hiring threads"}
 
 
-def review_list(db: Session, profile: Profile, limit: int = 200) -> tuple[int, list[dict]]:
-    """(how many are waiting, the best ones first). Posts that rule the owner out sink; none are hidden."""
-    # ponytail: re-reads every waiting post per request; store the verdict if thousands pile up.
-    items = []
+@lru_cache(maxsize=5000)
+def _read(title: str, text: str, max_hours: int, full_time_ok: bool) -> tuple[eligibility.Verdict, frozenset, bool]:
+    """(verdict, skills named, looks early-stage). Cached: the review list re-reads every waiting post."""
+    facts = eligibility.JobFacts(title, text, heading_location(title))
+    return eligibility.assess(facts, max_hours, full_time_ok), frozenset(find_skills(text)), bool(_EARLY.search(text))
+
+
+def _pitch(title: str, text: str, profile: Profile, skills: set[str]) -> Optional[dict]:
+    """Why this company is worth offering contract help, or None. For posts that aren't already a fit.
+
+    It must hire remotely, not rule the owner out by country, and name at least
+    two confirmed skills making up half or more of what it asks for.
+    """
+    if not (_company(title) and _REMOTE.search(title)):
+        return None
+    verdict, named, early = _read(title, text, profile.max_hours_per_week, profile.full_time_allowed)
+    matched = named & skills
+    if (verdict.geography == "restricted" or verdict.engagement_fit > 0
+            or len(matched) < 2 or len(matched) * 2 < len(named)):
+        return None
+    confirmed = verdict.geography.startswith("confirmed")
+    return {"skills": sorted(matched), "early": early,
+            "rank": 2 * confirmed + early + len(matched) / len(named) + min(len(matched), 6) / 6}
+
+
+def find_pitches(db: Session, profile: Profile) -> dict:
+    """Read the hiring threads in full and queue the companies worth a pitch."""
+    if problem := search_problem("hackernews"):
+        raise SearchError(problem)
+    skills = {c.skill for c in radar.confirmed_claims(db, profile)}
+    if len(skills) < 2:
+        raise SearchError("Confirm at least two skills on the Profile page first. They decide who is worth a pitch.")
+    threads, seen, found, added = _threads(), set(), 0, 0
+    for thread in threads:
+        hits = _hn("search_by_date", tags=f"comment,story_{thread}", hitsPerPage=1000,
+                   attributesToRetrieve="comment_text,parent_id,created_at_i", attributesToHighlight="").get("hits") or []
+        for post in _posts(hits, [thread]):
+            text = adapters.html_to_text(post["comment_text"])
+            heading = text.split("\n", 1)[0][:300]
+            company = _company(heading).lower()
+            if company not in seen and _pitch(heading, text[:MAX_POST], profile, skills):
+                seen.add(company)  # one pitch per company: its newest post
+                found += 1
+                if not db.scalar(select(Prospect.id).where(Prospect.origin == HN_ORIGIN,
+                                                           func.lower(Prospect.company_name) == company).limit(1)):
+                    added += _add_post(db, post, text)
+    return {"found": found, "added": added}
+
+
+def start_pitch(db: Session, prospect: Prospect) -> Opportunity:
+    """Read the post again from Hacker News, so it is current, and save it as a pitch."""
+    if not prospect.url.startswith(HN_ITEM):
+        raise SearchError("Only Hacker News posts can be pitched from here.")
+    item = _hn(f"items/{int(prospect.url.removeprefix(HN_ITEM))}")
+    text = adapters.html_to_text(item.get("text") or "")
+    if not text:
+        raise SearchError("That post has been removed from Hacker News.")
+    heading = text.split("\n", 1)[0][:300]
+    source = store_job(db, _company(heading) or prospect.company_name or "the hiring", prospect.url, heading,
+                       text[:60_000], "first_party", heading_location(heading))
+    opp = db.scalar(select(Opportunity).where(Opportunity.source_id == source.id))
+    opp.is_pitch, opp.published_at = True, prospect.posted_at
+    prospect.status = "added"
+    db.flush()
+    return opp
+
+
+def review_list(db: Session, profile: Profile, limit: int = 200) -> dict:
+    """Waiting links, best first, with companies worth a pitch listed apart. None are hidden:
+    posts that rule the owner out sink to the bottom."""
+    skills = {c.skill for c in radar.confirmed_claims(db, profile)}
+    items, pitches = [], []
     for p in db.scalars(select(Prospect).where(Prospect.status == "new")):
-        geography, engagement, fit = None, None, 0.0
-        location = heading_location(p.title) if p.origin == HN_ORIGIN else ""
-        if p.origin == HN_ORIGIN:
-            verdict = eligibility.assess(eligibility.JobFacts(p.title, p.snippet, location),
-                                         profile.max_hours_per_week, profile.full_time_allowed)
+        geography = engagement = pitch = None
+        fit, is_post = 0.0, p.origin == HN_ORIGIN
+        if is_post:
+            verdict, _, _ = _read(p.title, p.snippet, profile.max_hours_per_week, profile.full_time_allowed)
             geography, engagement, fit = verdict.geography, verdict.engagement, verdict.engagement_fit
-        items.append({"id": p.id, "url": p.url, "title": p.title, "company_name": p.company_name, "snippet": p.snippet,
-                      "origin": p.origin, "location": location, "kind": p.kind, "board": p.board,
-                      "posted_at": p.posted_at, "found_at": p.created_at,
-                      "geography": geography, "engagement": engagement, "fit": fit})
+            pitch = _pitch(p.title, p.snippet, profile, skills) if p.url.startswith(HN_ITEM) else None
+        (pitches if pitch else items).append({
+            "id": p.id, "url": p.url, "title": p.title, "company_name": p.company_name, "snippet": p.snippet,
+            "origin": p.origin, "location": heading_location(p.title) if is_post else "", "kind": p.kind, "board": p.board,
+            "posted_at": p.posted_at, "found_at": p.created_at,
+            "geography": geography, "engagement": engagement, "fit": fit, "pitch": pitch})
+    newest = lambda i: -(i["posted_at"] or i["found_at"]).timestamp()
     items.sort(key=lambda i: (
         i["geography"] == "restricted" or i["engagement"] == "incompatible",
         -((i["geography"] or "").startswith("confirmed") + i["fit"]),
-        i["kind"] is None,
-        -(i["posted_at"] or i["found_at"]).timestamp()))
-    return len(items), items[:limit]
+        i["kind"] is None, newest(i)))
+    pitches.sort(key=lambda i: (-i["pitch"]["rank"], newest(i)))
+    return {"total": len(items), "items": items[:limit], "pitch_total": len(pitches), "pitches": pitches[:50]}
 
 
 def run_due_search(db: Session) -> bool:

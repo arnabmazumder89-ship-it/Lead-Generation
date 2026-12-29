@@ -3,7 +3,7 @@ import uuid
 
 from sqlalchemy import (
     Boolean, CheckConstraint, Column, DateTime, ForeignKey, Index, Integer, Numeric,
-    String, Text, UniqueConstraint, Uuid,
+    String, Text, UniqueConstraint, Uuid, false,
 )
 from sqlalchemy.orm import relationship
 
@@ -128,6 +128,8 @@ class Opportunity(Base):
     geographic_status = Column(String, nullable=False, default="unknown")
     engagement_status = Column(String, nullable=False, default="unknown")
     status = Column(String, nullable=False, default="open")  # open|closed|dismissed
+    # The owner offers contract help to a company whose post asks for something else, usually full-time.
+    is_pitch = Column(Boolean, nullable=False, default=False, server_default=false())
     missed_runs = Column(Integer, nullable=False, default=0)
     published_at = ts()
     first_seen_at = ts(False, utcnow)
