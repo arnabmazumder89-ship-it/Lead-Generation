@@ -32,7 +32,7 @@ def _engine_kwargs() -> dict:
         "pool_pre_ping": True,
         "connect_args": {
             "connect_timeout": 10,
-            "application_name": "lead-generation-api",
+            "application_name": "startup-radar",
             # Pin the session timezone. timestamptz values come back converted
             # to whatever the session is set to, so without this the API would
             # emit +05:30 on one host and +00:00 on another for the same row.

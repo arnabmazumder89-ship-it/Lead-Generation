@@ -4,73 +4,63 @@ export default {
   theme: {
     extend: {
       colors: {
-        // --- Signal design system -------------------------------------
-        canvas: "#FBFAF7", // warm paper base
+        // --- Radar palette -------------------------------------
+        canvas: "#F3F6F8", // cool slate base
         chrome: {
-          DEFAULT: "#16201C", // deep forest — sidebar / dark chrome
-          soft: "#22302A",
-          line: "#2C3A33",
+          DEFAULT: "#122029", // deep slate — sidebar / dark chrome
+          soft: "#1D2F3A",
+          line: "#2A3F4B",
         },
         signal: {
-          DEFAULT: "#EC5B29", // vermilion — primary action / hot / Tier A
-          soft: "#F0764A",
-          deep: "#C8461C",
+          DEFAULT: "#0F766E", // teal — primary action
+          soft: "#5EC4BA",
+          deep: "#0B5A54",
         },
         moss: {
-          DEFAULT: "#4C7A5B", // Tier B / secondary green
-          soft: "#6E9A7C",
+          DEFAULT: "#2B6A9B", // secondary blue
+          soft: "#5B93BE",
         },
         haze: {
-          // Muted text. Same grey-green character, dark enough to read:
-          // 4.80:1 on canvas and 5.01:1 on card, so it clears WCAG AA for
-          // body text. The previous #8A9691 was 2.94:1 — below even the 3:1
-          // large-text floor — and it's the default for every eyebrow, table
-          // header, hint and empty state in the app.
-          DEFAULT: "#66726D",
-          soft: "#8A9691", // decorative only — not for text
+          // Muted text; dark enough for body copy (WCAG AA) on canvas and card.
+          DEFAULT: "#5A6872",
+          soft: "#84929C", // decorative only — not for text
         },
         card: "#FFFFFF",
-        line: "#EAE5DC", // hairline borders on paper
-        tier: {
-          a: "#EC5B29",
-          b: "#4C7A5B",
-          c: "#B4BBB6",
-        },
+        line: "#DAE2E7", // hairline borders
 
-        // --- Legacy token names, remapped to Signal -------------------
-        // Existing screens reference these; remapping shifts them all.
+        // --- Shared aliases -------------------
         brand: {
-          DEFAULT: "#4C7A5B",
-          light: "#6E9A7C",
-          softer: "#EDEBE3",
+          DEFAULT: "#2B6A9B",
+          light: "#5B93BE",
+          softer: "#E6EDF1",
         },
         surface: {
-          DEFAULT: "#FBFAF7",
-          dark: "#F1EDE4",
+          DEFAULT: "#F3F6F8",
+          dark: "#E9EFF2",
         },
         ink: {
-          DEFAULT: "#17201B",
-          soft: "#55605A",
+          DEFAULT: "#14212A",
+          soft: "#4A5963",
         },
         accent: {
-          DEFAULT: "#EC5B29",
-          subtle: "#F0764A",
+          DEFAULT: "#0F766E",
+          subtle: "#5EC4BA",
         },
       },
       boxShadow: {
-        soft: "0 1px 2px rgba(23,32,27,0.04), 0 4px 12px rgba(23,32,27,0.05)",
-        card: "0 1px 3px rgba(23,32,27,0.05), 0 14px 34px rgba(23,32,27,0.08)",
-        signal: "0 6px 20px rgba(236,91,41,0.28)",
-        chrome: "0 20px 45px rgba(22,32,28,0.30)",
+        soft: "0 1px 2px rgba(20,33,42,0.04), 0 4px 12px rgba(20,33,42,0.05)",
+        card: "0 1px 3px rgba(20,33,42,0.05), 0 14px 34px rgba(20,33,42,0.08)",
+        signal: "0 6px 20px rgba(15,118,110,0.28)",
+        chrome: "0 20px 45px rgba(18,32,41,0.30)",
       },
       borderRadius: {
         xl: "1rem",
         "2xl": "1.25rem",
       },
       fontFamily: {
-        display: ["'Space Grotesk'", "'Inter'", "system-ui", "sans-serif"],
+        display: ["'Segoe UI Variable Display'", "'Inter'", "system-ui", "sans-serif"],
         sans: ["'Inter'", "system-ui", "-apple-system", "sans-serif"],
-        mono: ["'JetBrains Mono'", "ui-monospace", "SFMono-Regular", "monospace"],
+        mono: ["'Cascadia Mono'", "ui-monospace", "SFMono-Regular", "monospace"],
       },
       letterSpacing: {
         widest: "0.18em",

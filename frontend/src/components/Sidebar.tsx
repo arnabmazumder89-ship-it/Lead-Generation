@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from "react";
-import { Link, useLocation, useNavigate } from "react-router-dom";
-import { useCurrentUser, useLogout } from "../hooks/useAuthQuery";
+import { Link, useLocation } from "react-router-dom";
+import { useLogout, useUser } from "../lib/api";
 import { Icon, IconName } from "./Icon";
 import { Wordmark } from "./Wordmark";
 
@@ -11,14 +11,11 @@ interface NavItem {
 }
 
 const NAV_ITEMS: NavItem[] = [
-  { to: "/dashboard", label: "Dashboard", icon: "dashboard" },
-  { to: "/leads", label: "Leads", icon: "leads" },
-  { to: "/analytics", label: "Analytics", icon: "analytics" },
-  { to: "/ai-tools", label: "AI Tools", icon: "ai" },
-  { to: "/campaigns", label: "Campaigns", icon: "campaigns" },
-  { to: "/scrapers", label: "Scrapers", icon: "scrapers" },
-  { to: "/team", label: "Team", icon: "team" },
-  { to: "/settings", label: "Settings", icon: "settings" },
+  { to: "/", label: "Overview", icon: "dashboard" },
+  { to: "/opportunities", label: "Opportunities", icon: "target" },
+  { to: "/discover", label: "Discover", icon: "globe" },
+  { to: "/outreach", label: "Drafts", icon: "note" },
+  { to: "/profile", label: "Profile", icon: "user" },
 ];
 
 const COLLAPSE_KEY = "sidebar:collapsed";
@@ -38,7 +35,8 @@ const NavList: React.FC<{
       }`}
     >
       {NAV_ITEMS.map((item) => {
-        const active = pathname === item.to;
+        const active =
+          item.to === "/" ? pathname === "/" : pathname.startsWith(item.to);
         return (
           <Link
             key={item.to}
@@ -64,7 +62,7 @@ const NavList: React.FC<{
             <Icon
               name={item.icon}
               size={19}
-              className={`shrink-0 ${active ? "text-signal" : "text-current"}`}
+              className={`shrink-0 ${active ? "text-signal-soft" : "text-current"}`}
             />
             {!collapsed && <span className="font-medium">{item.label}</span>}
           </Link>
@@ -78,14 +76,12 @@ const NavList: React.FC<{
 const UserFooter: React.FC<{ collapsed?: boolean }> = ({
   collapsed = false,
 }) => {
-  const navigate = useNavigate();
-  const { data: user } = useCurrentUser();
+  const { data: user } = useUser();
   const logout = useLogout();
 
   if (!user) return null;
 
-  const signOut = () =>
-    logout.mutate(undefined, { onSuccess: () => navigate("/login") });
+  const signOut = () => logout.mutate();
 
   return (
     <div
@@ -100,14 +96,14 @@ const UserFooter: React.FC<{ collapsed?: boolean }> = ({
       >
         <div
           className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-signal/15 font-display text-sm font-semibold text-signal-soft ring-1 ring-signal/25"
-          title={collapsed ? user.name : undefined}
+          title={collapsed ? user.email : undefined}
         >
-          {user.name?.charAt(0)?.toUpperCase() || "U"}
+          {user.email.charAt(0).toUpperCase()}
         </div>
         {!collapsed && (
           <div className="min-w-0 flex-1">
             <p className="truncate text-sm font-semibold text-white">
-              {user.name}
+              {user.email}
             </p>
             <button
               onClick={signOut}
@@ -161,7 +157,7 @@ export const Sidebar: React.FC = () => {
       >
         {isCollapsed ? (
           <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md bg-signal text-white">
-            <Icon name="signal" size={18} strokeWidth={2} />
+            <Icon name="target" size={18} strokeWidth={2} />
           </span>
         ) : (
           <Wordmark size="sm" className="min-w-0 flex-1" />

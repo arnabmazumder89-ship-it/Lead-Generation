@@ -1,39 +1,23 @@
-# Local Postgres for development.
-#
-#   docker compose up -d
-#   docker compose logs -f postgres
-#   docker compose down          # stops; data survives
-#   docker compose down -v       # stops and deletes the data volume
-#
-# The defaults here match the POSTGRES_* defaults in backend/app/core/config.py,
-# so the backend connects with no .env changes.
-
+# Postgres for Startup Radar, reachable from this machine only.
+# Set POSTGRES_HOST_PORT here and POSTGRES_PORT in backend/.env if 5432 is taken.
 services:
   postgres:
     image: postgres:16-alpine
-    container_name: leadgen-postgres
+    container_name: radar-postgres
     restart: unless-stopped
     environment:
       POSTGRES_USER: postgres
-      POSTGRES_PASSWORD: postgres
-      POSTGRES_DB: lead_generation
-      # Deterministic collation, so ORDER BY doesn't shift with the host locale.
-      POSTGRES_INITDB_ARGS: "--encoding=UTF8 --locale=C"
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
+      POSTGRES_DB: radar
     ports:
-      # Host port is configurable because a locally-installed Postgres service
-      # will already own 5432. Set POSTGRES_HOST_PORT in the repo-root .env
-      # (and POSTGRES_PORT to match in backend/.env) if 5432 is taken.
-      - "${POSTGRES_HOST_PORT:-5432}:5432"
+      - "127.0.0.1:${POSTGRES_HOST_PORT:-5432}:5432"
     volumes:
-      - postgres_data:/var/lib/postgresql/data
+      - radar_data:/var/lib/postgresql/data
     healthcheck:
-      # The -d/-U flags matter: bare pg_isready reports ready before the
-      # database itself accepts connections.
-      test: ["CMD-SHELL", "pg_isready -U postgres -d lead_generation"]
+      test: ["CMD-SHELL", "pg_isready -U postgres -d radar"]
       interval: 5s
       timeout: 5s
       retries: 10
-      start_period: 10s
 
 volumes:
-  postgres_data:
+  radar_data:

@@ -1,99 +1,51 @@
 import React from "react";
-import { BrowserRouter, Routes, Route, Navigate, Link } from "react-router-dom";
-import { LandingPage } from "./pages/LandingPage";
-import { LoginPage } from "./pages/LoginPage";
-import { DashboardPage } from "./pages/DashboardPage";
-import { LeadsPage } from "./pages/LeadsPage";
-import { LeadDetailPage } from "./pages/LeadDetailPage";
-import { AnalyticsPage } from "./pages/AnalyticsPage";
-import { SettingsPage } from "./pages/SettingsPage";
-import { AIToolsPage } from "./pages/AIToolsPage";
-import { ColdEmailCampaignPage } from "./pages/ColdEmailCampaignPage";
-import { TeamPage } from "./pages/TeamPage";
-import { ScraperPage } from "./pages/ScraperPage";
-import { SalesFollowupsLanding } from "./pages/SalesFollowupsLanding";
-import { CrmCleanupLanding } from "./pages/CrmCleanupLanding";
-import { DemoPage } from "./pages/DemoPage";
+import { BrowserRouter, Link, Navigate, Route, Routes } from "react-router-dom";
 import { AppShell } from "./components/AppShell";
-import { useCurrentUser } from "./hooks/useAuthQuery";
-import { authService } from "./services/authService";
+import { ErrorNote } from "./components/ui";
+import { useUser } from "./lib/api";
+import { DiscoverPage } from "./pages/DiscoverPage";
+import { LoginPage } from "./pages/LoginPage";
+import { OpportunitiesPage } from "./pages/OpportunitiesPage";
+import { OpportunityPage } from "./pages/OpportunityPage";
+import { OutreachPage } from "./pages/OutreachPage";
+import { OverviewPage } from "./pages/OverviewPage";
+import { ProfilePage } from "./pages/ProfilePage";
 
-/**
- * Auth gate for the signed-in section. Renders the shell once for all of its
- * children, so the sidebar keeps its collapsed state across navigation.
- */
-const ProtectedLayout: React.FC = () => {
-  const { isLoading } = useCurrentUser();
-
-  if (isLoading) {
+/** Signed-in section. The shell mounts once, so it keeps its state across pages. */
+const Protected: React.FC = () => {
+  const { data, error, refetch } = useUser();
+  if (error?.status === 401) return <Navigate to="/login" replace />;
+  if (error && !data)
     return (
-      <div className="flex h-viewport flex-col items-center justify-center gap-3 bg-canvas text-ink-soft">
-        <span className="h-6 w-6 animate-spin rounded-full border-2 border-line border-t-signal" />
-        <span className="font-mono text-xs uppercase tracking-widest">
-          Loading…
-        </span>
+      <div className="mx-auto max-w-lg p-8">
+        <ErrorNote error={error} retry={() => refetch()} />
       </div>
     );
-  }
-
-  if (!authService.isAuthenticated()) {
-    return <Navigate to="/login" replace />;
-  }
-
-  return <AppShell />;
+  return data ? <AppShell /> : null;
 };
 
-const NotFound: React.FC = () => (
-  <div className="flex min-h-screen flex-col items-center justify-center gap-3 bg-canvas px-6 text-center">
-    <p className="eyebrow">404</p>
-    <h1 className="font-display text-3xl font-semibold tracking-tight text-ink">
-      No page here
-    </h1>
-    <p className="max-w-sm text-sm text-ink-soft">
-      The link may be out of date, or the page may have moved.
-    </p>
-    <Link
-      to="/dashboard"
-      className="mt-2 inline-flex items-center gap-2 rounded-lg bg-signal px-5 py-2.5 text-sm font-semibold text-white shadow-signal transition hover:bg-signal-deep"
-    >
-      Back to dashboard
-    </Link>
-  </div>
+const App: React.FC = () => (
+  <BrowserRouter>
+    <Routes>
+      <Route path="/login" element={<LoginPage />} />
+      <Route element={<Protected />}>
+        <Route path="/" element={<OverviewPage />} />
+        <Route path="/opportunities" element={<OpportunitiesPage />} />
+        <Route path="/opportunities/:id" element={<OpportunityPage />} />
+        <Route path="/discover" element={<DiscoverPage />} />
+        <Route path="/outreach" element={<OutreachPage />} />
+        <Route path="/profile" element={<ProfilePage />} />
+        <Route
+          path="*"
+          element={
+            <p className="text-ink-soft">
+              There is no page here. <Link className="font-semibold text-signal underline" to="/">Go to the overview</Link>
+            </p>
+          }
+        />
+      </Route>
+    </Routes>
+  </BrowserRouter>
 );
-
-const App: React.FC = () => {
-  return (
-    <BrowserRouter>
-      <div className="min-h-screen max-w-full overflow-x-hidden">
-        <Routes>
-          {/* Public */}
-          <Route path="/" element={<LandingPage />} />
-          <Route path="/login" element={<LoginPage />} />
-          <Route
-            path="/landing/sales-followups"
-            element={<SalesFollowupsLanding />}
-          />
-          <Route path="/landing/crm-cleanup" element={<CrmCleanupLanding />} />
-          <Route path="/demo" element={<DemoPage />} />
-
-          {/* Signed in — one shell for the whole section */}
-          <Route element={<ProtectedLayout />}>
-            <Route path="/dashboard" element={<DashboardPage />} />
-            <Route path="/leads" element={<LeadsPage />} />
-            <Route path="/leads/:id" element={<LeadDetailPage />} />
-            <Route path="/analytics" element={<AnalyticsPage />} />
-            <Route path="/ai-tools" element={<AIToolsPage />} />
-            <Route path="/campaigns" element={<ColdEmailCampaignPage />} />
-            <Route path="/team" element={<TeamPage />} />
-            <Route path="/scrapers" element={<ScraperPage />} />
-            <Route path="/settings" element={<SettingsPage />} />
-          </Route>
-
-          <Route path="*" element={<NotFound />} />
-        </Routes>
-      </div>
-    </BrowserRouter>
-  );
-};
 
 export default App;

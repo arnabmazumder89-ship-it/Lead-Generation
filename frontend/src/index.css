@@ -1,12 +1,15 @@
-@import url("https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap");
-
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
 
 /* Form primitives — one definition so every input in the app reads the same.
-   Matches the search field established on the Leads screen. */
+   */
 @layer components {
+  /* Translucent panel: the one glass surface in the app. */
+  .panel {
+    @apply rounded-xl border border-line bg-card/80 p-5 shadow-soft backdrop-blur-sm;
+  }
+
   .field-label {
     @apply mb-1.5 block font-mono text-[11px] font-semibold uppercase tracking-widest text-haze;
   }
@@ -40,8 +43,8 @@
 }
 
 :root {
-  --canvas: #fbfaf7;
-  --ink: #17201b;
+  --canvas: #f3f6f8;
+  --ink: #14212a;
 }
 
 html {
@@ -55,11 +58,11 @@ body {
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
   background-color: var(--canvas);
-  /* Faint paper vignette — keeps the base from reading as flat white. */
+  /* Faint tint, so the base does not read as flat. */
   background-image: radial-gradient(
     120% 90% at 50% -10%,
-    rgba(76, 122, 91, 0.06) 0%,
-    rgba(251, 250, 247, 0) 55%
+    rgba(15, 118, 110, 0.10) 0%,
+    rgba(243, 246, 248, 0) 55%
   );
   background-attachment: fixed;
   color: var(--ink);
@@ -73,13 +76,13 @@ body {
 
 code,
 .font-mono {
-  font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas,
+  font-family: "Cascadia Mono", ui-monospace, SFMono-Regular, Menlo, Consolas,
     monospace;
 }
 
 ::selection {
-  background: rgba(236, 91, 41, 0.18);
-  color: #17201b;
+  background: rgba(15, 118, 110, 0.18);
+  color: #14212a;
 }
 
 /* Tabular figures wherever numbers are read as data. */
@@ -110,7 +113,7 @@ code,
 
 /* Visible keyboard focus — quality floor. */
 :focus-visible {
-  outline: 2px solid #ec5b29;
+  outline: 2px solid #0f766e;
   outline-offset: 2px;
 }
 

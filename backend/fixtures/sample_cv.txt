@@ -1,0 +1,9 @@
+SAMPLE CV - fictional person, for trying the app
+
+Senior Technical Lead, India
+
+Leads frontend work in React and TypeScript, using Redux Toolkit and Material UI.
+Designs frontend architecture for data-heavy dashboards, including data visualisation with D3.
+Builds backend services in Python and Django on PostgreSQL, exposed as REST APIs and GraphQL.
+Builds retrieval-augmented generation (RAG) features with LangChain and vector databases.
+Automates internal workflows with n8n.

@@ -1,153 +1,71 @@
+"""Create the database, run the migrations, and create your owner account.
+
+    python setup_database.py
+
+Safe to run again. It never deletes anything.
 """
-Database setup: run the Alembic migrations, then seed.
-
-    python setup_database.py            # migrate to head + seed
-    python setup_database.py --drop     # tear the schema down first (destructive)
-    python setup_database.py --drop --yes   # no prompt, for scripted/CI use
-
-Safe to re-run: `upgrade head` is a no-op once current, and seeding is
-idempotent.
-
-The migrations under alembic/versions are the single source of truth for the
-schema. This script does not call create_all(), so there is no second path that
-could build a subtly different database.
-"""
-import argparse
-import sys
+import getpass
 
 from alembic import command
 from alembic.config import Config
-from sqlalchemy import inspect, text
+from sqlalchemy import create_engine, inspect, select, text
 from sqlalchemy.exc import OperationalError
 
-from app.database.base import Base
+from app.core.security import get_password_hash
 from app.database.session import SessionLocal, engine
-from app.database.init_db import init_db
-from app import models  # noqa: F401  -- registers every table on Base.metadata
-
-ALEMBIC_INI = "alembic.ini"
+from app.models import Profile, User
 
 
-def describe_target() -> str:
-    """Render the connection target without leaking the password."""
-    url = engine.url
-    return f"{url.drivername}://{url.username}@{url.host}:{url.port}/{url.database}"
+def ensure_database() -> None:
+    name = engine.url.database
+    admin = create_engine(engine.url.set(database="postgres"), isolation_level="AUTOCOMMIT")
+    with admin.connect() as conn:
+        if not conn.scalar(text("SELECT 1 FROM pg_database WHERE datname = :n"), {"n": name}):
+            conn.execute(text(f'CREATE DATABASE "{name}"'))
+            print(f"Created database '{name}'.")
+    admin.dispose()
 
 
-def alembic_config() -> Config:
-    cfg = Config(ALEMBIC_INI)
-    # env.py reads the URL from app.core.config; keep them in lockstep even if
-    # this script is invoked from somewhere unexpected.
-    cfg.set_main_option("sqlalchemy.url", str(engine.url).replace("%", "%%"))
-    return cfg
+def migrate() -> None:
+    tables = inspect(engine).get_table_names()
+    if "leads" in tables:
+        raise SystemExit(f"'{engine.url.database}' belongs to the old lead-generation app and was left alone.\n"
+                         "Point DATABASE_URL in backend/.env at a new database name, such as 'radar'.")
+    command.upgrade(Config("alembic.ini"), "head")
 
 
-def enum_type_names() -> list[str]:
-    """Native ENUM type names used by the models, read off the metadata.
-
-    Derived rather than hardcoded so it stays correct as models change.
-    """
-    names = set()
-    for table in Base.metadata.tables.values():
-        for column in table.columns:
-            name = getattr(column.type, "name", None)
-            if name and hasattr(column.type, "enums"):
-                names.add(name)
-    return sorted(names)
+def create_owner(email: str, password: str) -> None:
+    if not 12 <= len(password.encode()) <= 72:
+        raise SystemExit("The password must be 12 to 72 characters.")
+    with SessionLocal() as db:
+        user = User(email=email.strip().lower(), password_hash=get_password_hash(password))
+        db.add(user)
+        db.flush()
+        db.add(Profile(user_id=user.id))
+        db.commit()
 
 
-def teardown() -> None:
-    """Remove every object this app owns, whatever state the database is in.
-
-    Deliberately not `alembic downgrade base`: that only works if the database
-    was built by Alembic in the first place. A database created by the older
-    create_all() path has the tables but no alembic_version row, so a downgrade
-    is a silent no-op and the subsequent upgrade dies on `type ... already
-    exists`. Dropping the objects directly handles both cases.
-    """
-    Base.metadata.drop_all(bind=engine)
-    with engine.connect().execution_options(isolation_level="AUTOCOMMIT") as conn:
-        for name in enum_type_names():
-            conn.execute(text(f"DROP TYPE IF EXISTS {name} CASCADE"))
-        conn.execute(text("DROP TABLE IF EXISTS alembic_version"))
-
-
-def main() -> int:
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument(
-        "--drop",
-        action="store_true",
-        help="downgrade to base before migrating (destroys all data)",
-    )
-    parser.add_argument(
-        "--yes",
-        action="store_true",
-        help="skip the --drop confirmation prompt",
-    )
-    parser.add_argument(
-        "--stamp",
-        action="store_true",
-        help="adopt an existing pre-Alembic schema: mark it as up to date "
-             "without running migrations (use only if it already matches head)",
-    )
-    args = parser.parse_args()
-
-    print(f"Target: {describe_target()}")
-
+def main() -> None:
     try:
-        with engine.connect() as conn:
-            conn.execute(text("SELECT 1"))
+        ensure_database()
     except OperationalError as exc:
-        print("\nCould not connect to the database.")
-        print(f"  {exc.orig}")
-        print("\nIs Postgres running? Either start your local service, or from")
-        print("the repo root: docker compose up -d")
-        print(f"\nCurrent DATABASE_URL resolves to: {describe_target()}")
-        return 1
-
-    cfg = alembic_config()
-
-    if args.drop:
-        if not args.yes:
-            confirm = input("Drop ALL tables and data? Type 'yes' to confirm: ")
-            if confirm.strip().lower() != "yes":
-                print("Aborted.")
-                return 1
-        print("\nRemoving existing schema...")
-        teardown()
-        print("  schema removed")
-
-    inspector = inspect(engine)
-    existing = set(inspector.get_table_names())
-    unmanaged = existing and "alembic_version" not in existing
-
-    if unmanaged and not args.stamp:
-        print("\nThis database has tables but no alembic_version, so it predates")
-        print("the migrations and cannot be upgraded safely. Either:")
-        print("  python setup_database.py --drop     # rebuild from scratch")
-        print("  python setup_database.py --stamp    # if it already matches head")
-        return 1
-
-    if args.stamp:
-        print("\nStamping as up to date (no DDL run)...")
-        command.stamp(cfg, "head")
-    else:
-        print("\nRunning migrations...")
-        command.upgrade(cfg, "head")
-    tables = sorted(t for t in inspect(engine).get_table_names() if t != "alembic_version")
-    print(f"  {len(tables)} tables: {', '.join(tables)}")
-
-    print("\nSeeding...")
-    db = SessionLocal()
+        raise SystemExit(f"Could not connect to Postgres at {engine.url.host}:{engine.url.port}.\n{exc.orig}")
+    migrate()
+    print("Schema is up to date.")
+    with SessionLocal() as db:
+        if db.scalar(select(User.id)):
+            return
     try:
-        init_db(db)
-        print("  default tenant + demo users ready")
-    finally:
-        db.close()
-
-    print("\nDone. Start the API with: uvicorn app.main:app --reload")
-    return 0
+        email = input("Your email: ")
+    except EOFError:
+        print("\nNo owner account yet. Run this again in a terminal to create one.")
+        return
+    password = getpass.getpass("Choose a password (12+ characters): ")
+    if password != getpass.getpass("Repeat it: "):
+        raise SystemExit("The passwords did not match. Nothing was created.")
+    create_owner(email, password)
+    print("Owner account created.")
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    main()
